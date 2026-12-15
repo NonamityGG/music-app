@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { hexToHsv, hsvToHex, wheelPoint } from '../desktop/web/palette-editor.mjs';
 
 const require = createRequire(import.meta.url);
@@ -117,4 +118,51 @@ test('the color wheel maps directions and round-trips dark and vivid colors', ()
     assert.equal(hsvToHex(h, s, v), hex);
   }
   assert.equal(hexToHsv('#123'), null);
+});
+
+async function repeatClock(repeat) {
+  const src = await readFile(new URL('../desktop/web/common.js', import.meta.url), 'utf8');
+  const { mediaState } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  let time = 0;
+  let push;
+  const media = mediaState(() => {}, { now: () => time, subscribe: (fn) => { push = fn; } });
+  return (at, pos, patch = {}) => {
+    time = at;
+    push({ app: 'Telegram', title: 'Test', artist: 'Artist', status: 'playing', dur: 10000, pos, repeat, ...patch });
+    return media.position();
+  };
+}
+
+test('a same-track repeat restarts the lyric clock despite an unchanged timeline', async () => {
+  const tick = await repeatClock('track');
+  assert.equal(tick(0, 0), 0);
+  assert.equal(tick(1000, 0), 1000);
+  assert.equal(tick(9000, 0), 9000);
+  assert.equal(tick(10000, 0), 0);
+  assert.equal(tick(11200, 0), 1200);
+  assert.equal(tick(21000, 0), 1000);
+});
+
+test('accept a real same-track rewind without detecting repeat mode', async () => {
+  const tick = await repeatClock('none');
+  assert.equal(tick(0, 8800), 8800);
+  assert.equal(tick(900, 9700), 9700);
+  assert.equal(tick(1300, 100), 100);
+  assert.equal(tick(2300, 1100), 1100);
+});
+
+test('do not loop without a rewind or explicit single-track repeat', async () => {
+  const tick = await repeatClock('none');
+  assert.equal(tick(0, 0), 0);
+  assert.equal(tick(9000, 0), 9000);
+  assert.equal(tick(11000, 0), 10000);
+});
+
+test('reject the old end position after a repeat without ignoring its new timeline', async () => {
+  const tick = await repeatClock('track');
+  assert.equal(tick(0, 8250), 8250);
+  assert.equal(tick(1000, 9250), 9250);
+  assert.equal(tick(1900, 10000), 150);
+  assert.equal(tick(2500, 10000), 750);
+  assert.equal(tick(2700, 400), 400);
 });

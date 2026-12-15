@@ -43,56 +43,71 @@ export function fmt(ms) {
 }
 
 // The playing state as reported by Windows, with the position kept running.
-export function mediaState(onChange) {
-  const st = { status: 'none', title: '', artist: '', album: '', app: '', pos: 0, dur: 0, canNext: false, canPrev: false, thumb: '' };
-  let posAt = performance.now();
+export function mediaState(onChange, { now = () => performance.now(), subscribe = (fn) => window.rez.onMedia(fn) } = {}) {
+  const st = { status: 'none', title: '', artist: '', album: '', app: '', pos: 0, dur: 0, canNext: false, canPrev: false, thumb: '', repeat: 'none' };
+  let posAt = now();
   let lastRep = null; // the last position the player itself reported, and when it changed
+  let holdOldEnd = false;
+  const elapsed = () => Math.max(0, st.pos || 0) + (st.status === 'playing' ? Math.max(0, now() - posAt) : 0);
+  const loops = () => st.status === 'playing' && st.repeat === 'track' && st.dur >= 1500;
   const api = {
     st,
     active: () => !!(st.status && st.status !== 'none' && (st.title || st.artist)),
     playing: () => st.status === 'playing',
     key: () => (api.active() ? `${st.app}|${st.title}|${st.artist}` : ''),
     position() {
-      if (!(st.dur > 0)) return Math.max(0, st.pos || 0) + (st.status === 'playing' ? performance.now() - posAt : 0);
-      const extra = st.status === 'playing' ? performance.now() - posAt : 0;
-      return Math.min(st.dur, (st.pos || 0) + extra);
+      const time = elapsed();
+      if (!(st.dur > 0)) return time;
+      return loops() ? time % st.dur : Math.min(st.dur, time);
     },
     // a local change that feels instant; Windows confirms it a moment later
     setLocal(patch) {
       if ('pos' in patch || 'status' in patch) {
         st.pos = 'pos' in patch ? patch.pos : api.position();
-        posAt = performance.now();
+        posAt = now();
+        if ('pos' in patch) { lastRep = null; holdOldEnd = false; }
       }
       Object.assign(st, patch);
       onChange(st, false);
     },
   };
-  window.rez.onMedia((m) => {
+  subscribe((m) => {
     if (!m) return;
     if (m.status === 'none') {
-      Object.assign(st, { status: 'none', title: '', artist: '', album: '', app: '', pos: 0, dur: 0, thumb: '' });
+      Object.assign(st, { status: 'none', title: '', artist: '', album: '', app: '', pos: 0, dur: 0, thumb: '', repeat: 'none' });
+      lastRep = null;
+      holdOldEnd = false;
     } else {
       const thumbChanged = m.thumb !== undefined && m.thumb !== st.thumb;
-      const now = performance.now();
+      const at = now();
+      const rawTime = elapsed();
       const running = api.position();
-      const same = st.status === 'playing' && m.status !== 'paused' && m.status !== 'stopped' && (m.title === undefined || m.title === st.title) && (m.app === undefined || m.app === st.app);
-      let keep = !('pos' in m);
-      if (!keep && same) {
-        // Some players (browsers) keep reporting the same position while the
-        // song plays on, or one a little behind: the clock here runs on instead
-        // of stepping back every second (the lyrics flickered with it). A real
-        // seek — a new position, or one far back — is taken at once.
-        const frozen = lastRep && Math.abs(m.pos - lastRep.pos) < 250 && now - lastRep.at > 700;
+      const sameTrack = ['app', 'title', 'artist'].every((key) => m[key] === undefined || m[key] === st[key]);
+      const same = sameTrack && st.status === 'playing' && m.status === 'playing';
+      const hasPos = Number.isFinite(m.pos);
+      const duration = m.dur ?? st.dur;
+      const steady = duration >= 1500 && Math.abs(duration - st.dur) < 1000;
+      const repeat = (m.repeat ?? st.repeat) === 'track';
+      // A reported jump from the end back to the start is authoritative even
+      // when the app can't expose its repeat mode. Don't mistake it for jitter.
+      const rewound = same && hasPos && steady && lastRep && lastRep.pos >= duration * .8 && m.pos <= Math.min(duration * .22, 5000);
+      if (!same || !steady || !repeat || rewound || (hasPos && m.pos < duration * .85)) holdOldEnd = false;
+      if (same && steady && repeat && hasPos && rawTime >= duration && m.pos >= duration * .85 && running < m.pos - 1500) holdOldEnd = true;
+      let keep = !hasPos && sameTrack;
+      if (hasPos && same && !rewound) {
+        const frozen = lastRep && Math.abs(m.pos - lastRep.pos) < 250 && at - lastRep.at > 700;
         const behind = running - m.pos;
-        if (frozen || (behind > 0 && behind < 1500)) keep = true;
+        keep = holdOldEnd || frozen || (behind > 0 && behind < 1500);
       }
-      if ('pos' in m && (!lastRep || Math.abs(m.pos - lastRep.pos) >= 250)) lastRep = { pos: m.pos, at: now };
+      if (!sameTrack) lastRep = null;
+      if (hasPos && (!lastRep || rewound || Math.abs(m.pos - lastRep.pos) >= 250)) lastRep = { pos: m.pos, at };
       Object.assign(st, m);
-      if (keep) st.pos = running;
+      if (keep) st.pos = same && repeat && steady ? rawTime : running;
+      else st.pos = hasPos ? Math.max(0, m.pos) : 0;
       if (m.thumb === undefined) st.thumb = st.thumb || '';
       st._thumbChanged = thumbChanged;
     }
-    posAt = performance.now();
+    posAt = now();
     onChange(st, true);
   });
   return api;
