@@ -8,7 +8,7 @@ body[data-appearance="aesthetic"] {
 }
 body[data-appearance="aesthetic"] .panel,
 body[data-appearance="aesthetic"] .bar,
-body[data-appearance="aesthetic"] .tb,
+body[data-appearance="aesthetic"] > .tb,
 body[data-appearance="aesthetic"] .isl {
   background: linear-gradient(160deg, #2a1d3d, #181122 62%);
   border-radius: 12px;
@@ -16,12 +16,12 @@ body[data-appearance="aesthetic"] .isl {
   backdrop-filter: none;
 }
 body[data-appearance="aesthetic"] .bar,
-body[data-appearance="aesthetic"] .tb {
+body[data-appearance="aesthetic"] > .tb {
   background: #20162cf2;
 }
 body[data-appearance="aesthetic"] .bar { border-radius: 0 0 10px 10px; }
-body[data-appearance="aesthetic"] .tb { border-radius: 10px 10px 0 0; }
-body[data-appearance="aesthetic"].clearable.clear .tb {
+body[data-appearance="aesthetic"] > .tb { border-radius: 10px 10px 0 0; }
+body[data-appearance="aesthetic"].clearable.clear > .tb {
   background: transparent;
   box-shadow: none;
 }

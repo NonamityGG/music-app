@@ -2,7 +2,7 @@
 
 // The helper's quit command (or EOF) runs its native cleanup. Give it time to
 // finish without letting a wedged helper block the app's exit indefinitely.
-function stopHost(host, timeoutMs = 2500) {
+function stopHost(host, timeoutMs = 5000) {
   if (!host || host.exitCode != null || host.signalCode != null) return Promise.resolve(true);
   return new Promise((resolve) => {
     const finish = (stopped) => {

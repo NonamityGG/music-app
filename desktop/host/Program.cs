@@ -41,17 +41,25 @@ namespace Rezonans
     internal static class Program
     {
         private static readonly object OutLock = new object();
+        private static System.Threading.Tasks.Task _cursorWork = System.Threading.Tasks.Task.CompletedTask;
+        private static bool _cursorSession;
         private static StreamWriter _out;
         internal static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
         [MTAThread]
         private static int Main(string[] args)
         {
+            // The uninstaller runs this before deleting the installed helper.
+            if (args.Length == 1 && args[0] == "--restore-cursors")
+            {
+                Cursors.Restore();
+                return 0;
+            }
             // RezonansHost --cursor-sheet out.png #c1 #c2 #c3: every pointer on one picture
             // (and the files beside it), to look at them without switching anything
             if (args.Length >= 2 && args[0] == "--cursor-sheet")
             {
-                Cursors.Sheet(args[1], args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3] : "", args.Length > 4 ? args[4] : "");
+                Cursors.Sheet(args[1], args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3] : "", args.Length > 4 ? args[4] : "", args.Length > 5 ? args[5] : "original");
                 return 0;
             }
             // a crash must not hang on the Windows error dialog: report and leave
@@ -95,6 +103,15 @@ namespace Rezonans
             try { AppBar.RemoveAll(); } catch { }
             try { Taskbar.WindowsTaskbar(false); } catch { } // the Windows taskbar as it was
             try { Wallpaper.Refresh(); } catch { }
+            if (_cursorSession) CursorWork(Cursors.Restore);
+            try { _cursorWork.Wait(4000); } catch { }
+        }
+
+        // The commands arrive on one thread. Keep rendering and restore in that
+        // same order without blocking shell events while Windows reloads pointers.
+        private static void CursorWork(Action action)
+        {
+            _cursorWork = _cursorWork.ContinueWith(_ => action(), System.Threading.Tasks.TaskScheduler.Default);
         }
 
         // Nothing that sends ever waits for the app to read: the lines go into a
@@ -280,10 +297,16 @@ namespace Rezonans
                     Fonts.Restore();
                     break;
                 case "cursorsSet":
-                    { var a = Str(c, "c1"); var b = Str(c, "c2"); var d = Str(c, "c3"); ThreadPool.QueueUserWorkItem(_ => Cursors.Apply(a, b, d)); }
+                    {
+                        var a = Str(c, "c1"); var b = Str(c, "c2"); var d = Str(c, "c3");
+                        var style = Str(c, "style") == "authentic" ? "authentic" : "original";
+                        _cursorSession = true;
+                        CursorWork(() => Cursors.Apply(a, b, d, style));
+                    }
                     break;
                 case "cursorsRestore":
-                    ThreadPool.QueueUserWorkItem(_ => Cursors.Restore());
+                    _cursorSession = false;
+                    CursorWork(Cursors.Restore);
                     break;
                 case "shellHooks":
                     Hooks.Keys = Bool(c, "on") != false;
@@ -564,6 +587,7 @@ namespace Rezonans
         // set again — two app bars of ours would otherwise keep telling each other
         // "moved" (each SETPOS makes Windows notify the other) and bounce
         private static readonly Dictionary<IntPtr, Native.RECT> _last = new Dictionary<IntPtr, Native.RECT>();
+        private static readonly HashSet<IntPtr> _topStrips = new HashSet<IntPtr>();
         internal static bool LastSame;
 
         private static Native.APPBARDATA Data(IntPtr h)
@@ -593,6 +617,8 @@ namespace Rezonans
                 LastSame = _last.TryGetValue(h, out var was) && was.Left == abd.rc.Left && was.Top == abd.rc.Top && was.Right == abd.rc.Right && was.Bottom == abd.rc.Bottom;
                 if (LastSame) return abd.rc;
                 _last[h] = abd.rc;
+                if (edge == Native.ABE_TOP) _topStrips.Add(h);
+                else _topStrips.Remove(h);
             }
             Native.SHAppBarMessage(Native.ABM_SETPOS, ref abd);
             Native.SetWindowPos(h, IntPtr.Zero, abd.rc.Left, abd.rc.Top, abd.rc.Right - abd.rc.Left, abd.rc.Bottom - abd.rc.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
@@ -605,19 +631,41 @@ namespace Rezonans
             var abd = Data(h);
             Native.SHAppBarMessage(Native.ABM_REMOVE, ref abd);
             _reg.Remove(h);
-            lock (_last) _last.Remove(h);
+            lock (_last) { _last.Remove(h); _topStrips.Remove(h); }
         }
 
         internal static void Forget(IntPtr h)
         {
             _reg.Remove(h);
-            lock (_last) _last.Remove(h);
+            lock (_last) { _last.Remove(h); _topStrips.Remove(h); }
         }
 
         // the strips our bars hold now (for the work area while Windows' taskbar is hidden)
         internal static List<KeyValuePair<IntPtr, Native.RECT>> Strips()
         {
             lock (_last) return new List<KeyValuePair<IntPtr, Native.RECT>>(_last);
+        }
+
+        // A foreground app's top edge (caption/tab controls) can stay under an
+        // AppBar after an existing window is restored or snapped. Compare actual
+        // physical rectangles: other displays and negative coordinates need no
+        // special case, and windows positioned below the strip stay untouched.
+        internal static bool CoversCaption(Native.RECT window, Native.RECT monitor)
+        {
+            if (window.Left >= window.Right || window.Top >= window.Bottom) return false;
+            lock (_last)
+            {
+                foreach (var h in _topStrips)
+                {
+                    if (!_last.TryGetValue(h, out var bar)) continue;
+                    if (Math.Max(window.Left, Math.Max(bar.Left, monitor.Left)) >=
+                        Math.Min(window.Right, Math.Min(bar.Right, monitor.Right))) continue;
+                    int captionTop = Math.Max(window.Top, monitor.Top);
+                    if (captionTop >= bar.Top && captionTop < bar.Bottom && window.Bottom > captionTop)
+                        return true;
+                }
+            }
+            return false;
         }
 
         internal static void RemoveAll()
@@ -943,7 +991,8 @@ namespace Rezonans
                     max = Native.IsZoomed(h) && Native.IsWindowVisible(h);
                 }
             }
-            var key = h.ToInt64() + "|" + desktop + "|" + full + "|" + max + "|" + mr.Left + "," + mr.Top + "," + mr.Right + "," + mr.Bottom;
+            bool captionCovered = !desktop && AppBar.CoversCaption(r, mr);
+            var key = h.ToInt64() + "|" + desktop + "|" + full + "|" + max + "|" + captionCovered + "|" + mr.Left + "," + mr.Top + "," + mr.Right + "," + mr.Bottom;
             if (key == _last) return;
             _last = key;
             Program.Send(new Dictionary<string, object>
@@ -954,6 +1003,7 @@ namespace Rezonans
                 { "desktop", desktop },
                 { "full", full },
                 { "max", max },
+                { "captionCovered", captionCovered },
                 { "mx", mr.Left }, { "my", mr.Top }, { "mw", mr.Right - mr.Left }, { "mh", mr.Bottom - mr.Top },
             });
         }

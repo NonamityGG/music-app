@@ -66,6 +66,10 @@ jobs:
       - name: Build helper
         run: dotnet build desktop/host/RezonansHost.csproj -c Release -o desktop/host/bin
 
+      - name: Check both cursor sets and Windows restoration
+        if: github.ref == 'refs/heads/pc-aesthetic'
+        run: ./desktop/tools/test-cursors.ps1
+
       - name: Helper answers
         continue-on-error: true
         run: |

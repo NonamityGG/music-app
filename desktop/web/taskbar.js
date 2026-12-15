@@ -245,11 +245,13 @@ let drag = null;
 let renderLater = false;
 
 function startDrag(e, el) {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || drag) return;
   drag = { el, x0: e.clientX, id: e.pointerId, on: false };
-  el.addEventListener('pointermove', moveDrag);
-  el.addEventListener('pointerup', endDrag);
-  el.addEventListener('pointercancel', endDrag);
+  window.addEventListener('pointermove', moveDrag);
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', endDrag);
+  appsBox.addEventListener('lostpointercapture', endDrag);
 }
 
 function moveDrag(e) {
@@ -258,8 +260,10 @@ function moveDrag(e) {
   const dx = e.clientX - drag.x0;
   if (!drag.on) {
     if (Math.abs(dx) < 6) return;
+    // Reordering reparents the button and Chromium drops its pointer capture.
+    // Capture on the stationary container, only after ruling out a normal click.
+    appsBox.setPointerCapture(e.pointerId);
     drag.on = true;
-    el.setPointerCapture(e.pointerId);
     el.classList.add('drag');
   }
   // the gap the mouse is over: put the button there
@@ -281,22 +285,29 @@ function moveDrag(e) {
 }
 
 function endDrag(e) {
-  if (!drag || e.pointerId !== drag.id) return;
-  const { el, on } = drag;
+  // Ignore a descendant's implicit touch capture being transferred to appsBox.
+  if (e.type === 'lostpointercapture' && e.target !== appsBox) return;
+  if (!drag || (e.type !== 'blur' && e.pointerId !== drag.id)) return;
+  const { el, on, id } = drag;
   drag = null;
-  el.removeEventListener('pointermove', moveDrag);
-  el.removeEventListener('pointerup', endDrag);
-  el.removeEventListener('pointercancel', endDrag);
+  window.removeEventListener('pointermove', moveDrag);
+  window.removeEventListener('pointerup', endDrag);
+  window.removeEventListener('pointercancel', endDrag);
+  window.removeEventListener('blur', endDrag);
+  appsBox.removeEventListener('lostpointercapture', endDrag);
+  if (appsBox.hasPointerCapture(id)) appsBox.releasePointerCapture(id);
   if (!on) return;
   el._dragged = true;
   setTimeout(() => (el._dragged = false), 0);
   el.classList.remove('drag');
   el.style.transform = '';
   delete el.dataset.tx;
-  const keys = [...appsBox.children].filter((c) => !c.classList.contains('leaving')).map((c) => c.dataset.key);
-  settings = { ...settings, taskOrder: keys };
-  window.rez.shell('taskOrder', keys);
-  if (renderLater) {
+  if (e.type === 'pointerup') {
+    const keys = [...appsBox.children].filter((c) => !c.classList.contains('leaving')).map((c) => c.dataset.key);
+    settings = { ...settings, taskOrder: keys };
+    window.rez.shell('taskOrder', keys);
+  }
+  if (renderLater || e.type !== 'pointerup') {
     renderLater = false;
     render();
   }
