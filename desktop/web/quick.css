@@ -210,6 +210,24 @@ body.no-waves #waves {
 .tb.on:hover {
   background: color-mix(in srgb, var(--on) 88%, white);
 }
+.quick-page[data-appearance="aesthetic"] .tiles .tb {
+  background: #2b213a;
+  color: #e4d9f3;
+}
+.quick-page[data-appearance="aesthetic"] .tiles .tb:hover {
+  background: #392b4a;
+}
+.quick-page[data-appearance="aesthetic"] .tiles .tb.on {
+  background: #c4a8ee;
+  color: #251633;
+}
+.quick-page[data-appearance="aesthetic"] .tiles .tb.on:hover {
+  background: #d3bdf4;
+}
+.quick-page[data-appearance="aesthetic"] .tiles .tb:focus-visible {
+  outline: 2px solid #e4d9f3;
+  outline-offset: 3px;
+}
 .tb-main {
   flex: 1;
   display: grid;

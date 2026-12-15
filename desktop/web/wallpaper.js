@@ -6,7 +6,7 @@ import * as waves from '../../src/waves.js';
 import * as graph from './graph.js';
 import * as listen from './listen.js';
 import * as looks from './looks.js';
-import { $, mediaState } from './common.js';
+import { $, mediaState, lyricLineAt } from './common.js';
 
 looks.install();
 
@@ -73,6 +73,7 @@ function apply(s) {
   const prevBg = settings && settings.bgUrl;
   settings = s;
   body.dataset.bg = s.bg || 'glass-violet';
+  body.dataset.appearance = s.appearance || 'classic';
   body.classList.toggle('still', s.clouds === false);
   body.classList.toggle('novignette', s.vignette === false);
   body.classList.toggle('text-top', s.textPos === 'top');
@@ -82,11 +83,13 @@ function apply(s) {
   body.style.setProperty('--blur', `${s.bgBlur || 0}px`);
   body.style.setProperty('--blur-k', String((s.bgBlur || 0) / 500));
   body.style.setProperty('--wb', String(s.waveBright ?? 0.92));
+  body.style.setProperty('--wave-luma', String(s.waveLuma ?? 1));
   words.style.setProperty('--ts', String(s.textSize ?? 1));
   words.style.setProperty('--to', String(s.textOpacity ?? 0.55));
   if (s.bgUrl !== prevBg) loadPhoto(s.bgUrl);
+  looks.setCustomColors(s.customPalette);
   paintColors();
-  waves.configure({ style: s.style || 'neon', palette: s.palette || 'violet', light: false, maxFps: s.fps || 60 });
+  waves.configure({ intensity: s.waveIntensity ?? 1, style: s.style || 'neon', palette: s.palette || 'violet', light: false, maxFps: s.fps || 60 });
   waves.burst(1500);
   waves.kick();
   curKey = '\u0000'; // the look may have changed: draw the words again
@@ -178,20 +181,6 @@ function trackWords() {
   show('t|' + media.key(), st.title || st.artist || '', st.title && st.artist ? st.artist : '', 'track');
 }
 
-function lineAt(lines, sec) {
-  let lo = 0;
-  let hi = lines.length - 1;
-  let found = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lines[mid].t <= sec) {
-      found = mid;
-      lo = mid + 1;
-    } else hi = mid - 1;
-  }
-  return found;
-}
-
 function text() {
   if (!settings) return;
   const mode = settings.text || 'off';
@@ -209,10 +198,12 @@ function text() {
   const key = media.key();
   const ok = lyr && lyr.key === key && lyr.synced && lyr.lines && lyr.lines.length;
   if (!ok) return trackWords();
-  const sec = (media.position() + 250) / 1000 + (settings.textShift || 0);
-  const i = lineAt(lyr.lines, sec);
-  if (i < 0) return trackWords();
-  const line = lyr.lines[i].text;
+  const position = media.lyricPosition();
+  if (position === null) return trackWords();
+  const sec = (position + 250) / 1000 + (settings.textShift || 0);
+  const current = lyricLineAt(lyr.lines, sec);
+  if (!current) return trackWords();
+  const { index: i, text: line } = current;
   // an instrumental bit: the words step aside
   if (!line) return show('g|' + i, '');
   show('l|' + key + '|' + i, line, '', 'lyric');

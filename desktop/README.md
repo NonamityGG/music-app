@@ -27,3 +27,14 @@
 Electron + установщик NSIS. Версия берётся из `package.json`. Каждая сборка
 запускается на машине сборки и фотографирует экран в нужные моменты (ветка
 `ci-smoke`).
+
+### Aesthetic: пробная сборка
+
+В GitHub Actions скачай артефакт **Rezonans-Aesthetic-Windows-x64-portable**, распакуй ZIP целиком и запусти `Rezonans.exe`. Сначала полностью выйди из обычного «Резонанса»: не запускай две оболочки одновременно. У пробной сборки отдельные настройки и выключенный автозапуск. Она не устанавливается поверх обычной версии при запуске из ZIP. Системный Alt+Tab включён для нового пробного профиля.
+
+Во вкладке «Фон» доступны два фото. По умолчанию в Aesthetic выбрана «Фиолетовая ночь»; у «Классики» своя настройка фона.
+
+- «Фиолетовая ночь»: [Sublime purple night sky](https://commons.wikimedia.org/wiki/File:Sublime_purple_night_sky_(Unsplash).jpg), Vincentiu Solomon, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- «Гималаи в сумерках»: [Himalayan peaks](https://commons.wikimedia.org/wiki/File:Himalayan_peaks_(Unsplash).jpg), Aaron Benson, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Обе фотографии обрезаны до 3840 × 2160 и сохранены в WebP. Слева в приложении добавляется тёмный градиент для читаемости значков.
