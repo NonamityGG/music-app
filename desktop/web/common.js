@@ -48,6 +48,7 @@ export function mediaState(onChange, { now = () => performance.now(), subscribe 
   let posAt = now();
   let lastRep = null; // the last position the player itself reported, and when it changed
   let holdOldEnd = false;
+  let synced = false;
   const elapsed = () => Math.max(0, st.pos || 0) + (st.status === 'playing' ? Math.max(0, now() - posAt) : 0);
   const loops = () => st.status === 'playing' && st.repeat === 'track' && st.dur >= 1500;
   const api = {
@@ -60,12 +61,13 @@ export function mediaState(onChange, { now = () => performance.now(), subscribe 
       if (!(st.dur > 0)) return time;
       return loops() ? time % st.dur : Math.min(st.dur, time);
     },
+    lyricPosition: () => synced ? api.position() : null,
     // a local change that feels instant; Windows confirms it a moment later
     setLocal(patch) {
       if ('pos' in patch || 'status' in patch) {
         st.pos = 'pos' in patch ? patch.pos : api.position();
         posAt = now();
-        if ('pos' in patch) { lastRep = null; holdOldEnd = false; }
+        if ('pos' in patch) { lastRep = null; holdOldEnd = false; synced = Number.isFinite(patch.pos); }
       }
       Object.assign(st, patch);
       onChange(st, false);
@@ -77,6 +79,7 @@ export function mediaState(onChange, { now = () => performance.now(), subscribe 
       Object.assign(st, { status: 'none', title: '', artist: '', album: '', app: '', pos: 0, dur: 0, thumb: '', repeat: 'none' });
       lastRep = null;
       holdOldEnd = false;
+      synced = false;
     } else {
       const thumbChanged = m.thumb !== undefined && m.thumb !== st.thumb;
       const at = now();
@@ -85,6 +88,8 @@ export function mediaState(onChange, { now = () => performance.now(), subscribe 
       const sameTrack = ['app', 'title', 'artist'].every((key) => m[key] === undefined || m[key] === st[key]);
       const same = sameTrack && st.status === 'playing' && m.status === 'playing';
       const hasPos = Number.isFinite(m.pos);
+      const validAnchor = hasPos && m.positionKnown !== false;
+      if (!sameTrack) synced = false;
       const duration = m.dur ?? st.dur;
       const steady = duration >= 1500 && Math.abs(duration - st.dur) < 1000;
       const repeat = (m.repeat ?? st.repeat) === 'track';
@@ -93,17 +98,23 @@ export function mediaState(onChange, { now = () => performance.now(), subscribe 
       const rewound = same && hasPos && steady && lastRep && lastRep.pos >= duration * .8 && m.pos <= Math.min(duration * .22, 5000);
       if (!same || !steady || !repeat || rewound || (hasPos && m.pos < duration * .85)) holdOldEnd = false;
       if (same && steady && repeat && hasPos && rawTime >= duration && m.pos >= duration * .85 && running < m.pos - 1500) holdOldEnd = true;
-      let keep = !hasPos && sameTrack;
-      if (hasPos && same && !rewound) {
+      let keep = (!hasPos && sameTrack) || (synced && m.positionKnown === false && !rewound);
+      if (hasPos && same && !rewound && !keep) {
         const frozen = lastRep && Math.abs(m.pos - lastRep.pos) < 250 && at - lastRep.at > 700;
         const behind = running - m.pos;
         keep = holdOldEnd || frozen || (behind > 0 && behind < 1500);
       }
       if (!sameTrack) lastRep = null;
       if (hasPos && (!lastRep || rewound || Math.abs(m.pos - lastRep.pos) >= 250)) lastRep = { pos: m.pos, at };
+      const firstAnchor = validAnchor && !synced;
+      if (validAnchor) synced = true;
+      if (firstAnchor) keep = false;
       Object.assign(st, m);
       if (keep) st.pos = same && repeat && steady ? rawTime : running;
-      else st.pos = hasPos ? Math.max(0, m.pos) : 0;
+      else {
+        const age = m.status === 'playing' && validAnchor && Number.isFinite(m.snapshotAge) ? Math.max(0, m.snapshotAge) : 0;
+        st.pos = hasPos ? Math.max(0, m.pos) + age : 0;
+      }
       if (m.thumb === undefined) st.thumb = st.thumb || '';
       st._thumbChanged = thumbChanged;
     }
@@ -111,6 +122,21 @@ export function mediaState(onChange, { now = () => performance.now(), subscribe 
     onChange(st, true);
   });
   return api;
+}
+
+// The last synchronized LRC entry at or before the reported playback time.
+export function lyricLineAt(lines, sec) {
+  let lo = 0;
+  let hi = lines.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].t <= sec) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found < 0 ? null : { index: found, text: lines[found].text };
 }
 
 // The palette colours the page should use for its accents (the cover's own

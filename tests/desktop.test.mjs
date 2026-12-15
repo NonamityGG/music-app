@@ -166,3 +166,26 @@ test('reject the old end position after a repeat without ignoring its new timeli
   assert.equal(tick(2500, 10000), 750);
   assert.equal(tick(2700, 400), 400);
 });
+
+test('cold wallpaper waits for live position and joins the current lyric line', async () => {
+  const src = await readFile(new URL('../desktop/web/common.js', import.meta.url), 'utf8');
+  const { mediaState, lyricLineAt } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  let time = 0;
+  let send;
+  const media = mediaState(() => {}, { now: () => time, subscribe: (fn) => { send = fn; } });
+  const track = { app: 'Telegram', title: 'Test', artist: 'Artist', status: 'playing', dur: 210000 };
+  const lines = [{ t: 0, text: 'Intro' }, { t: 60, text: 'Second verse' }, { t: 64, text: 'Chorus' }];
+  send({ ...track, pos: 0, positionKnown: false });
+  time = 650;
+  send({ ...track, pos: 620, positionKnown: false });
+  assert.equal(media.lyricPosition(), null);
+  time = 900;
+  send({ ...track, pos: 63200, positionKnown: true, snapshotAge: 1050 });
+  assert.equal(media.lyricPosition(), 64250);
+  assert.deepEqual(lyricLineAt(lines, media.lyricPosition() / 1000), { index: 2, text: 'Chorus' });
+  time = 1400;
+  send({ ...track, pos: 0, positionKnown: false });
+  assert.equal(media.lyricPosition(), 64750);
+  send({ ...track, title: 'Another song', pos: 0, positionKnown: false });
+  assert.equal(media.lyricPosition(), null);
+});

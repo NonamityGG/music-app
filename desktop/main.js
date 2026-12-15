@@ -520,6 +520,7 @@ function onGuard(on) {
 // ---------- what's playing ----------
 
 let lastMedia = null;
+let lastMediaAt = 0;
 let lyricKey = '';
 let lyricTimer = 0;
 let lyricData = null;
@@ -529,6 +530,7 @@ function trackKey(m) {
 }
 
 function onMedia(m) {
+  lastMediaAt = performance.now();
   lastMedia = m.thumb !== undefined || !lastMedia ? m : { ...m, thumb: lastMedia.thumb };
   if (m.status === 'none') lastMedia = { status: 'none' };
   for (const w of mediaWindows()) w.webContents.send('media', m);
@@ -735,11 +737,16 @@ function createWall(d) {
   win.setIgnoreMouseEvents(true);
   win.loadFile(path.join(__dirname, 'app', 'wallpaper.html'), { query: { screen: String(d.id), primary: d.id === screen.getPrimaryDisplay().id ? '1' : '0' } });
   guardPage(win, 'обои', () => scheduleRebuild('страница обоев упала'));
-  win.once('ready-to-show', () => {
-    attachWall(d.id);
-    if (lastMedia) win.webContents.send('media', lastMedia);
+  win.webContents.on('did-finish-load', () => {
+    // The wallpaper has installed both listeners; hand it the current
+    // position rather than starting a new clock when the window opens.
+    if (lastMedia) {
+      const age = lastMedia.status === 'playing' ? Math.max(0, performance.now() - lastMediaAt) : 0;
+      win.webContents.send('media', { ...lastMedia, snapshotAge: age });
+    }
     if (lyricData) win.webContents.send('lyrics', lyricData);
   });
+  win.once('ready-to-show', () => attachWall(d.id));
   win.on('closed', () => {
     const w = walls.get(d.id);
     if (w && w.win === win) walls.delete(d.id);

@@ -801,10 +801,14 @@ namespace Rezonans
             var status = info != null ? StatusName(info.PlaybackStatus) : "none";
             var playing = status == "playing";
             double durMs = 0, posMs = 0;
+            bool positionKnown = false;
             if (tl != null)
             {
                 durMs = (tl.EndTime - tl.StartTime).TotalMilliseconds;
                 posMs = (tl.Position - tl.StartTime).TotalMilliseconds;
+                // Some players publish metadata before populating the timeline.
+                // Extrapolating their zero sample must not authorize synced lyrics.
+                positionKnown = posMs > 0;
                 if (playing && tl.LastUpdatedTime.Year > 2000)
                 {
                     var since = (DateTimeOffset.Now - tl.LastUpdatedTime).TotalMilliseconds;
@@ -820,7 +824,7 @@ namespace Rezonans
             string repeat = info == null || info.AutoRepeatMode == null ? "none"
                 : info.AutoRepeatMode == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "track"
                 : info.AutoRepeatMode == Windows.Media.MediaPlaybackAutoRepeatMode.List ? "list" : "none";
-            var sig = _key + "|" + status + "|" + canNext + "|" + canPrev + "|" + Math.Round(durMs / 1000) + "|" + canShuffle + shuffle + "|" + canRepeat + repeat;
+            var sig = _key + "|" + status + "|" + canNext + "|" + canPrev + "|" + Math.Round(durMs / 1000) + "|" + positionKnown + "|" + canShuffle + shuffle + "|" + canRepeat + repeat;
             var now = DateTime.UtcNow;
             // position every second while playing; everything else only when it changes
             if (!force && sig == _sent && !(playing && (now - _lastPos).TotalMilliseconds >= 1000)) return;
@@ -835,6 +839,7 @@ namespace Rezonans
                 { "artist", _artist },
                 { "album", _album },
                 { "pos", Math.Round(posMs) },
+                { "positionKnown", positionKnown },
                 { "dur", Math.Round(durMs) },
                 { "canNext", canNext },
                 { "canPrev", canPrev },
