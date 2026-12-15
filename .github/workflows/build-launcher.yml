@@ -1,135 +1,86 @@
-name: Собрать Резонанс Лаунчер (телефон и планшет)
-
+name: Собрать отдельный лаунчер Резонанса
 on:
   push:
-    # launcher-dev: test builds without a release
-    branches: [main, launcher-dev]
-    paths:
-      - 'launcher/**'
-      - 'src/waves.js'
-      - '.github/workflows/build-launcher.yml'
+    branches: [pc-launcher]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: launcher
-  cancel-in-progress: false
+  group: launcher-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.v.outputs.version }}
+  launcher:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Version
-        id: v
-        run: |
-          v=$(cat launcher/VERSION)
-          if [ "${{ github.ref }}" != "refs/heads/main" ]; then v="$v-dev.${{ github.run_number }}"; fi
-          echo "LAUNCHER_VERSION_NAME=$v" >> "$GITHUB_ENV"
-          echo "LAUNCHER_VERSION_CODE=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - uses: gradle/actions/setup-gradle@v4
-
-      - name: Install packages
-        run: npm ci
-
-      - name: Build the page
-        run: node launcher/build.mjs
-
-      - name: Build APK
-        working-directory: launcher/android
+          cache-dependency-path: desktop/package-lock.json
+      - name: Run repository tests
         run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
-
-      - name: Name APK
-        run: cp launcher/android/app/build/outputs/apk/release/app-release.apk "Rezonans-Launcher-${LAUNCHER_VERSION_NAME}.apk"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rezonans-launcher
-          path: Rezonans-Launcher-*.apk
-
-  # a real Android phone system (an emulator): installed, made the home screen,
-  # swiped and pressed, the screen photographed
-  smoke:
-    needs: build
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: rezonans-launcher
-
-      - name: Enable KVM
+          npm ci
+          npm test
+      - name: Build native media and shortcuts helper
+        run: dotnet build desktop/host/RezonansHost.csproj -c Release -o desktop/host/bin
+      - name: Build standalone launcher
+        working-directory: desktop
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Run on a phone
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash launcher/ci/smoke.sh "$(ls Rezonans-Launcher-*.apk | head -1)"
-
-      - name: Share smoke results
+          npm ci
+          npm run build
+          npx electron-builder --win dir --x64 --publish never '-c.productName=Rezonans Launcher' '-c.executableName=Rezonans Launcher' '-c.appId=app.rezonans.launcher' '-c.extraMetadata.main=launcher-main.cjs' "-c.extraMetadata.version=1.5.3-launcher.${{ github.run_number }}"
+      - name: Verify native shortcut launch and unchanged work area
+        run: |
+          $smoke = New-Item -ItemType Directory -Force launcher-smoke
+          $env:REZONANS_LAUNCHER_SMOKE = $smoke.FullName
+          $folder = [Environment]::GetFolderPath('Programs')
+          $fixture = Join-Path $folder 'ResonanceLauncherFixture.lnk'
+          $cmd = Join-Path $smoke.FullName 'fixture.cmd'
+          $marker = Join-Path $smoke.FullName 'app-launched.txt'
+          "@echo off`r`necho launched>""$marker""" | Set-Content -Encoding ascii $cmd
+          $ws = New-Object -ComObject WScript.Shell
+          $shortcut = $ws.CreateShortcut($fixture)
+          $shortcut.TargetPath = $env:ComSpec
+          $shortcut.Arguments = '/d /c ""' + $cmd + '""'
+          $shortcut.WindowStyle = 7
+          $shortcut.Save()
+          Add-Type -AssemblyName System.Windows.Forms
+          $before = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea.ToString()
+          try {
+            $exe = Get-Item 'desktop/release/win-unpacked/Rezonans Launcher.exe'
+            $p = Start-Process $exe.FullName -PassThru
+            if (-not $p.WaitForExit(45000)) {
+              Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+              throw 'Launcher timed out'
+            }
+            $result = Get-Content (Join-Path $smoke.FullName 'launcher-result.txt') -Raw
+            Write-Host $result
+            if ($p.ExitCode -ne 0 -or $result -notmatch 'passed') { throw 'Launcher smoke test failed' }
+            $after = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea.ToString()
+            if ($after -ne $before) { throw "Windows work area changed: $before to $after" }
+          } finally {
+            Remove-Item $fixture -Force -ErrorAction SilentlyContinue
+          }
+      - name: Save launcher screenshot
         if: always()
-        run: |
-          dir="$RUNNER_TEMP/smoke-launcher-repo"
-          mkdir -p "$dir"
-          cp -r smoke-launcher/* "$dir/" 2>/dev/null || true
-          cp Rezonans-Launcher-*.apk "$dir/" 2>/dev/null || true
-          echo "run ${{ github.run_number }} ${{ github.sha }}" > "$dir/run.txt"
-          cd "$dir"
-          git init -q
-          git config user.name ci
-          git config user.email ci@users.noreply.github.com
-          git checkout -q -b ci-smoke-launcher
-          git add -A
-          git commit -q -m "launcher smoke ${{ github.run_number }}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-smoke-launcher
-
-  release:
-    needs: [build, smoke]
-    if: always() && needs.build.result == 'success' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: rezonans-launcher
-
-      - name: Release
-        uses: softprops/action-gh-release@v2
+          name: Rezonans-Launcher-Preview
+          path: |
+            launcher-smoke/launcher.png
+            launcher-smoke/launcher-result.txt
+          if-no-files-found: warn
+      - name: Package portable ZIP
+        run: Compress-Archive -Path 'desktop/release/win-unpacked/*' -DestinationPath 'Rezonans-Launcher-Windows-x64.zip'
+      - uses: actions/upload-artifact@v7
         with:
-          tag_name: launcher-v${{ needs.build.outputs.version }}
-          name: Резонанс Лаунчер ${{ needs.build.outputs.version }} — для телефона и планшета
-          body: |
-            Резонанс Лаунчер — домашний экран для Android-телефонов и планшетов: волны Резонанса, «Сейчас играет», ящик приложений с умным поиском, меню и перетаскивание значков, палитры.
-
-            Установка: скачай Rezonans-Launcher-${{ needs.build.outputs.version }}.apk, поставь, нажми «Домой» и выбери «Резонанс».
-          files: Rezonans-Launcher-*.apk
-          make_latest: false
+          name: Rezonans-Launcher-Windows-x64-portable
+          path: Rezonans-Launcher-Windows-x64.zip
+          if-no-files-found: error

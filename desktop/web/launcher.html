@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self';">
+  <title>Резонанс · Лаунчер</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true">≋</span><span>Резонанс <small>Лаунчер для Windows</small></span></div>
+    <div class="head-actions">
+      <button id="fullscreen" type="button" title="Полноэкранный режим (F11)" aria-label="Полноэкранный режим">⛶</button>
+      <button id="desktop" type="button" title="Свернуть (Esc)">На рабочий стол</button>
+      <button id="close" type="button" title="Закрыть лаунчер" aria-label="Закрыть лаунчер">×</button>
+    </div>
+  </header>
+  <main>
+    <section class="listening" aria-label="Музыкальный плеер">
+      <div class="photo"></div>
+      <div class="now-content">
+        <div class="eyebrow"><span id="signal"></span><span id="source">СЕЙЧАС ИГРАЕТ</span></div>
+        <div class="art"><span aria-hidden="true">≋</span><img id="cover" alt="" hidden></div>
+        <h1 id="track">Всё начинается со звука</h1>
+        <p id="artist">Включи музыку в привычном плеере, и она появится здесь.</p>
+        <div class="timeline" id="timeline" hidden>
+          <div class="trackbar"><span id="progress"></span></div>
+          <div class="time"><span id="current">0:00</span><span id="duration">0:00</span></div>
+        </div>
+        <div class="transport">
+          <button type="button" id="prev" aria-label="Предыдущий трек" disabled>‹</button>
+          <button type="button" id="toggle" aria-label="Воспроизвести" disabled>▶</button>
+          <button type="button" id="next" aria-label="Следующий трек" disabled>›</button>
+        </div>
+      </div>
+    </section>
+    <section class="catalog" aria-label="Приложения">
+      <div class="eyebrow">ТВОЁ ПРОСТРАНСТВО</div>
+      <div class="catalog-title"><h2>Приложения</h2><button id="refresh" type="button" title="Обновить список" aria-label="Обновить список">↻</button></div>
+      <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти приложение" aria-label="Найти приложение" autocomplete="off"></label>
+      <div class="filters"><button id="all" type="button" aria-pressed="true">Все</button><button id="favorites" type="button" aria-pressed="false">Избранное</button><span id="count"></span></div>
+      <p class="notice" id="notice" role="status">Загружаю ярлыки Windows…</p>
+      <div class="apps" id="apps"></div>
+    </section>
+  </main>
+  <footer><span>Музыка и приложения в одном месте</span><span>Ctrl + K · поиск <i> / </i> F11 · полный экран</span></footer>
+  <script src="launcher.js" defer></script>
+</body>
+</html>

@@ -28,6 +28,8 @@
     },
     "files": [
       "main.js",
+      "launcher-main.cjs",
+      "launcher-preload.cjs",
       "preload.js",
       "lib/**/*",
       "app/**/*",

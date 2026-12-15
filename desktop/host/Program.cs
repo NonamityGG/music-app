@@ -65,11 +65,12 @@ namespace Rezonans
                 Cursors.Sheet(args[1], args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3] : "", args.Length > 4 ? args[4] : "", args.Length > 5 ? args[5] : "original");
                 return 0;
             }
+            var launcher = args.Length == 1 && args[0] == "--launcher";
             // a crash must not hang on the Windows error dialog: report and leave
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
             {
                 try { Console.Error.WriteLine("crash: " + e.ExceptionObject); Console.Error.Flush(); } catch { }
-                try { Taskbar.ShowWindowsTaskbarNow(); } catch { } // never leave the PC without a taskbar
+                if (!launcher) { try { Taskbar.ShowWindowsTaskbarNow(); } catch { } } // never leave the PC without a taskbar
                 Environment.Exit(3);
             };
             _out = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
@@ -78,8 +79,11 @@ namespace Rezonans
 
             // the media controls need WinRT; if this Windows lacks it, the rest still works
             try { Media.Start(); } catch (Exception e) { Log("медиа недоступны: " + e.Message); }
-            try { Foreground.Start(); } catch (Exception e) { Log("окна: " + e.Message); }
-            try { AudioWatch.Start(); } catch (Exception e) { Log("звуковые устройства: " + e.Message); }
+            if (!launcher)
+            {
+                try { Foreground.Start(); } catch (Exception e) { Log("окна: " + e.Message); }
+                try { AudioWatch.Start(); } catch (Exception e) { Log("звуковые устройства: " + e.Message); }
+            }
 
             string line;
             while ((line = input.ReadLine()) != null)
@@ -88,14 +92,14 @@ namespace Rezonans
                 if (line.Length == 0) continue;
                 try
                 {
-                    if (!Handle(line)) break;
+                    if (!Handle(line, launcher)) break;
                 }
                 catch (Exception e)
                 {
                     Log("ошибка команды: " + e.Message);
                 }
             }
-            Cleanup();
+            if (!launcher) Cleanup();
             return 0;
         }
 
@@ -184,11 +188,13 @@ namespace Rezonans
             return new Native.RECT { Left = x, Top = y, Right = x + Int(c, "w"), Bottom = y + Int(c, "h") };
         }
 
-        private static bool Handle(string line)
+        private static bool Handle(string line, bool launcher)
         {
             var c = Json.Deserialize<Dictionary<string, object>>(line);
             if (c == null) return true;
             var cmd = Str(c, "cmd");
+            // Standalone launcher never owns the Windows shell or its settings.
+            if (launcher && cmd != "apps" && cmd != "media" && cmd != "quit") return true;
             switch (cmd)
             {
                 case "hello":

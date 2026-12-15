@@ -26,6 +26,7 @@ await build({
     bar: join(here, 'web', 'bar.js'),
     island: join(here, 'web', 'island.js'),
     panel: join(here, 'web', 'panel.js'),
+    launcher: join(here, 'web', 'launcher.js'),
     start: join(here, 'web', 'start.js'),
     quick: join(here, 'web', 'quick.js'),
     taskbar: join(here, 'web', 'taskbar.js'),
@@ -44,7 +45,7 @@ await build({
   logLevel: 'warning',
 });
 
-for (const f of ['wallpaper.html', 'wallpaper.css', 'bar.html', 'bar.css', 'island.html', 'island.css', 'panel.html', 'panel.css', 'start.html', 'start.css', 'quick.html', 'quick.css', 'taskbar.html', 'taskbar.css', 'osd.html', 'osd.css', 'tray.html', 'tray.css', 'menu.html', 'menu.css', 'switcher.html', 'switcher.css', 'cast.html', 'cast.css', 'aesthetic.css', 'violet-night.webp', 'himalayan-dusk.webp']) copyFileSync(join(here, 'web', f), join(out, f));
+for (const f of ['launcher.html', 'launcher.css', 'wallpaper.html', 'wallpaper.css', 'bar.html', 'bar.css', 'island.html', 'island.css', 'panel.html', 'panel.css', 'start.html', 'start.css', 'quick.html', 'quick.css', 'taskbar.html', 'taskbar.css', 'osd.html', 'osd.css', 'tray.html', 'tray.css', 'menu.html', 'menu.css', 'switcher.html', 'switcher.css', 'cast.html', 'cast.css', 'aesthetic.css', 'violet-night.webp', 'himalayan-dusk.webp']) copyFileSync(join(here, 'web', f), join(out, f));
 
 const ranges = {
   cyrillic: 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116',
