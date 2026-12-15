@@ -55,6 +55,9 @@ namespace Rezonans
                 Cursors.Restore();
                 return 0;
             }
+            if (args.Length == 1 && args[0] == "--selftest-work-area")
+                return WorkAreaGeometry.SelfTest() ? 0 : 1;
+
             // RezonansHost --cursor-sheet out.png #c1 #c2 #c3: every pointer on one picture
             // (and the files beside it), to look at them without switching anything
             if (args.Length >= 2 && args[0] == "--cursor-sheet")
@@ -227,6 +230,7 @@ namespace Rezonans
                         uint edge = Str(c, "edge") == "bottom" ? Native.ABE_BOTTOM : Native.ABE_TOP;
                         if (Bool(c, "fresh") == true) AppBar.Forget(Hwnd(Str(c, "hwnd"))); // Explorer restarted: register anew
                         var rc = AppBar.Set(Hwnd(Str(c, "hwnd")), Rect(c), Int(c, "height", 36), edge);
+                        if (!AppBar.LastSame) Taskbar.QueueWorkAreaRefit();
                         Send(new Dictionary<string, object>
                         {
                             { "type", "appbar" },
@@ -587,7 +591,7 @@ namespace Rezonans
         // set again — two app bars of ours would otherwise keep telling each other
         // "moved" (each SETPOS makes Windows notify the other) and bounce
         private static readonly Dictionary<IntPtr, Native.RECT> _last = new Dictionary<IntPtr, Native.RECT>();
-        private static readonly HashSet<IntPtr> _topStrips = new HashSet<IntPtr>();
+        private static readonly Dictionary<IntPtr, uint> _edges = new Dictionary<IntPtr, uint>();
         internal static bool LastSame;
 
         private static Native.APPBARDATA Data(IntPtr h)
@@ -617,8 +621,7 @@ namespace Rezonans
                 LastSame = _last.TryGetValue(h, out var was) && was.Left == abd.rc.Left && was.Top == abd.rc.Top && was.Right == abd.rc.Right && was.Bottom == abd.rc.Bottom;
                 if (LastSame) return abd.rc;
                 _last[h] = abd.rc;
-                if (edge == Native.ABE_TOP) _topStrips.Add(h);
-                else _topStrips.Remove(h);
+                _edges[h] = edge;
             }
             Native.SHAppBarMessage(Native.ABM_SETPOS, ref abd);
             Native.SetWindowPos(h, IntPtr.Zero, abd.rc.Left, abd.rc.Top, abd.rc.Right - abd.rc.Left, abd.rc.Bottom - abd.rc.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
@@ -631,13 +634,13 @@ namespace Rezonans
             var abd = Data(h);
             Native.SHAppBarMessage(Native.ABM_REMOVE, ref abd);
             _reg.Remove(h);
-            lock (_last) { _last.Remove(h); _topStrips.Remove(h); }
+            lock (_last) { _last.Remove(h); _edges.Remove(h); }
         }
 
         internal static void Forget(IntPtr h)
         {
             _reg.Remove(h);
-            lock (_last) { _last.Remove(h); _topStrips.Remove(h); }
+            lock (_last) { _last.Remove(h); _edges.Remove(h); }
         }
 
         // the strips our bars hold now (for the work area while Windows' taskbar is hidden)
@@ -646,26 +649,21 @@ namespace Rezonans
             lock (_last) return new List<KeyValuePair<IntPtr, Native.RECT>>(_last);
         }
 
-        // A foreground app's top edge (caption/tab controls) can stay under an
-        // AppBar after an existing window is restored or snapped. Compare actual
-        // physical rectangles: other displays and negative coordinates need no
-        // special case, and windows positioned below the strip stay untouched.
-        internal static bool CoversCaption(Native.RECT window, Native.RECT monitor)
+        internal static bool ConstrainToStrips(IntPtr monitor, ref Native.RECT work)
         {
-            if (window.Left >= window.Right || window.Top >= window.Bottom) return false;
+            bool any = false;
             lock (_last)
             {
-                foreach (var h in _topStrips)
+                foreach (var strip in _last)
                 {
-                    if (!_last.TryGetValue(h, out var bar)) continue;
-                    if (Math.Max(window.Left, Math.Max(bar.Left, monitor.Left)) >=
-                        Math.Min(window.Right, Math.Min(bar.Right, monitor.Right))) continue;
-                    int captionTop = Math.Max(window.Top, monitor.Top);
-                    if (captionTop >= bar.Top && captionTop < bar.Bottom && window.Bottom > captionTop)
-                        return true;
+                    if (Native.MonitorFromWindow(strip.Key, 0) != monitor) continue;
+                    if (!_edges.TryGetValue(strip.Key, out uint edge)) continue;
+                    if (edge == Native.ABE_TOP) work.Top = Math.Max(work.Top, strip.Value.Bottom);
+                    if (edge == Native.ABE_BOTTOM) work.Bottom = Math.Min(work.Bottom, strip.Value.Top);
+                    any = true;
                 }
             }
-            return false;
+            return any;
         }
 
         internal static void RemoveAll()
@@ -913,6 +911,7 @@ namespace Rezonans
     {
         internal static HashSet<long> Own = new HashSet<long>();
         private static string _last = "";
+        private static IntPtr _lastForeground;
 
         internal static void Start()
         {
@@ -970,6 +969,8 @@ namespace Rezonans
         private static void Tick()
         {
             var h = Native.GetForegroundWindow();
+            bool activated = h != _lastForeground;
+            _lastForeground = h;
             bool desktop = false, full = false, max = false;
             var r = new Native.RECT();
             var mr = new Native.RECT();
@@ -991,8 +992,8 @@ namespace Rezonans
                     max = Native.IsZoomed(h) && Native.IsWindowVisible(h);
                 }
             }
-            bool captionCovered = !desktop && AppBar.CoversCaption(r, mr);
-            var key = h.ToInt64() + "|" + desktop + "|" + full + "|" + max + "|" + captionCovered + "|" + mr.Left + "," + mr.Top + "," + mr.Right + "," + mr.Bottom;
+            if (activated && !desktop && !full) Taskbar.RefitActivated(h);
+            var key = h.ToInt64() + "|" + desktop + "|" + full + "|" + max + "|" + mr.Left + "," + mr.Top + "," + mr.Right + "," + mr.Bottom;
             if (key == _last) return;
             _last = key;
             Program.Send(new Dictionary<string, object>
@@ -1003,7 +1004,6 @@ namespace Rezonans
                 { "desktop", desktop },
                 { "full", full },
                 { "max", max },
-                { "captionCovered", captionCovered },
                 { "mx", mr.Left }, { "my", mr.Top }, { "mw", mr.Right - mr.Left }, { "mh", mr.Bottom - mr.Top },
             });
         }

@@ -266,6 +266,11 @@ jobs:
           $raw = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object ProductName, DisplayVersion, CurrentBuild
           $raw | Out-String | Set-Content smoke/os.txt
 
+      - name: Check existing windows fit between both bars
+        if: github.ref == 'refs/heads/pc-aesthetic'
+        timeout-minutes: 2
+        run: ./desktop/tools/test-window-workarea.ps1
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:

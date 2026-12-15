@@ -793,7 +793,6 @@ function onForeground(m) {
   // a full-screen game or video on the main screen: the bar and the island step aside
   const p = screen.dipToScreenRect(null, screen.getPrimaryDisplay().bounds);
   const onMain = Math.abs(p.x - m.mx) < 4 && Math.abs(p.y - m.my) < 4;
-  setCaptionClearance(!own && !m.desktop && !!m.captionCovered);
   setTopHidden(!m.desktop && m.full && onMain, 'fg');
   // another window just came to the front: make sure the bar and the island are
   // still above it, or the logo stops taking clicks (after a snip, after a reboot)
@@ -811,9 +810,7 @@ function onForeground(m) {
 // they climb back above a capture overlay that was itself topmost a moment ago.
 function liftTop() {
   if (topHide.size !== 0) return;
-  if (!captionClearance) {
-    for (const w of [bar, island]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
-  }
+  for (const w of [bar, island]) if (w && !w.isDestroyed() && w.isVisible()) w.moveTop();
   if (taskbarWin && !taskbarWin.isDestroyed() && taskbarWin.isVisible()) taskbarWin.setAlwaysOnTop(true, 'floating');
   probeBar();
 }
@@ -824,7 +821,7 @@ function assertTop(force) {
   const now = Date.now();
   if (!force && now - lastAssert < 300) return;
   lastAssert = now;
-  for (const w of captionClearance ? [] : [bar, island]) {
+  for (const w of [bar, island]) {
     if (!w || w.isDestroyed()) continue;
     if (!w.isVisible()) w.showInactive();
     try {
@@ -840,17 +837,6 @@ function assertTop(force) {
 let bar = null;
 let barShown = false;
 const topHide = new Set();
-let captionClearance = false;
-
-function setCaptionClearance(on) {
-  if (captionClearance === on) return;
-  captionClearance = on;
-  log('строка и остров: ' + (on ? 'пропускаю заголовок активного окна' : 'заголовок больше не перекрыт'));
-  placeTop(bar);
-  placeTop(island);
-  if (!on) probeSoon();
-}
-
 function createBar() {
   const d = screen.getPrimaryDisplay();
   bar = new BrowserWindow({
@@ -886,7 +872,7 @@ function createBar() {
     sendOwn();
     if (lastMedia) bar.webContents.send('media', lastMedia);
     // the island stays above the bar
-    if (island && !island.isDestroyed() && topHide.size === 0 && !captionClearance) island.moveTop();
+    if (island && !island.isDestroyed() && topHide.size === 0) island.moveTop();
   });
   bar.on('closed', () => {
     bar = null;
@@ -931,7 +917,7 @@ function setTopHidden(hide, why) {
   placeTop(bar);
   placeTop(island);
   placeTop(taskbarWin);
-  if (topHide.size === 0 && !captionClearance) {
+  if (topHide.size === 0) {
     if (island && !island.isDestroyed()) island.moveTop();
     probeSoon();
   }
@@ -939,7 +925,7 @@ function setTopHidden(hide, why) {
 
 function placeTop(w) {
   if (!w || w.isDestroyed() || !w._ready) return;
-  if (topHide.size !== 0 || (captionClearance && w !== taskbarWin)) {
+  if (topHide.size !== 0) {
     // a window not shown yet just waits: its first showing is a normal one
     if (w.isVisible()) hostSend({ cmd: 'toBack', hwnd: hwndOf(w) });
     return;
@@ -961,7 +947,7 @@ function placeTop(w) {
 // bar is put back on top — and the log says what was there.
 let probeSaid = '';
 function probeBar() {
-  if (!bar || bar.isDestroyed() || !bar._ready || captionClearance || topHide.size !== 0 || !bar.isVisible()) return;
+  if (!bar || bar.isDestroyed() || !bar._ready || topHide.size !== 0 || !bar.isVisible()) return;
   const b = bar.getBounds();
   const p = screen.dipToScreenPoint({ x: b.x + 44, y: b.y + Math.round(BAR_H / 2) });
   hostSend({ cmd: 'probe', hwnd: hwndOf(bar), x: Math.round(p.x), y: Math.round(p.y) });
@@ -974,7 +960,7 @@ function probeSoon() {
 }
 
 function onProbe(m) {
-  if (!bar || bar.isDestroyed() || captionClearance || topHide.size !== 0) return;
+  if (!bar || bar.isDestroyed() || topHide.size !== 0) return;
   // another app's menu or tooltip over the logo goes away by itself
   const passing = /^(#32768|tooltips_class32|SysShadow)$/.test(m.cls || '');
   const ok = (m.mine || passing) && m.topmost && !m.transparent && !m.cloaked;
@@ -1028,7 +1014,7 @@ function fixTop() {
   }
   // keep the bar and the island above Explorer, which can draw over them after a
   // reboot — otherwise the logo stops taking clicks
-  if (topHide.size === 0 && !captionClearance) {
+  if (topHide.size === 0) {
     for (const w of [bar, island]) {
       if (!w || w.isDestroyed()) continue;
       if (!w.isVisible()) w.showInactive();
@@ -1219,7 +1205,7 @@ function showPanel(from = 'bar', tab) {
     p.show();
     p.focus();
     panelShownAt = Date.now();
-    if (island && !island.isDestroyed() && topHide.size === 0 && !captionClearance) island.moveTop();
+    if (island && !island.isDestroyed() && topHide.size === 0) island.moveTop();
   };
   whenLoaded(p, () => {
     if (p.isDestroyed()) return;
@@ -1542,7 +1528,7 @@ function showStart() {
     sw.focus();
   });
   refreshApps();
-  if (island && !island.isDestroyed() && topHide.size === 0 && !captionClearance) island.moveTop();
+  if (island && !island.isDestroyed() && topHide.size === 0) island.moveTop();
 }
 
 // Quick settings is as tall as what's in it (the page says): the window keeps
@@ -1580,7 +1566,7 @@ function showQuick() {
   });
   hostSend({ cmd: 'status' });
   hostSend({ cmd: 'outputs' });
-  if (island && !island.isDestroyed() && topHide.size === 0 && !captionClearance) island.moveTop();
+  if (island && !island.isDestroyed() && topHide.size === 0) island.moveTop();
 }
 
 // ---------- the volume pill (instead of Windows' volume flyout) ----------
@@ -2547,11 +2533,11 @@ if (!app.requestSingleInstanceLock()) {
     // is gone. Ask the bar for a picture now and then; twice no answer — start over.
     let drawMisses = 0;
     setInterval(() => {
-      if (!bar || bar.isDestroyed() || !bar.isVisible() || captionClearance || topHide.size !== 0) return (drawMisses = 0);
+      if (!bar || bar.isDestroyed() || !bar.isVisible() || topHide.size !== 0) return (drawMisses = 0);
       let answered = false;
       const timer = setTimeout(() => {
         if (answered) return;
-        if (captionClearance || topHide.size !== 0) return (drawMisses = 0);
+        if (topHide.size !== 0) return (drawMisses = 0);
         drawMisses++;
         log(`строка не рисуется (${drawMisses})`);
         if (drawMisses >= 2) {
@@ -2565,7 +2551,7 @@ if (!app.requestSingleInstanceLock()) {
         .then((img) => {
           answered = true;
           clearTimeout(timer);
-          if (captionClearance || topHide.size !== 0) return (drawMisses = 0);
+          if (topHide.size !== 0) return (drawMisses = 0);
           drawMisses = img && !img.isEmpty() ? 0 : drawMisses + 1;
           if (drawMisses >= 2) {
             log('строка пустая — перезапускаю Резонанс');

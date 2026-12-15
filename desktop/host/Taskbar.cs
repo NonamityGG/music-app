@@ -506,8 +506,6 @@ namespace Rezonans
                 // set quietly: told about it, Explorer counts the work area again its
                 // own way at once (with its hidden taskbar, without our strips)
                 SystemParametersInfoRect(0x002F /* SPI_SETWORKAREA */, 0, ref want, 0);
-                var fit = want;
-                System.Threading.ThreadPool.QueueUserWorkItem(_ => RefitMaximized(fit));
                 var said = want.Left + "," + want.Top + "–" + want.Right + "," + want.Bottom;
                 if (said != _workSaid)
                 {
@@ -544,45 +542,74 @@ namespace Rezonans
             catch { }
         }
 
-        // Windows only fits maximised windows to a new work area when everyone is
-        // told (which Explorer would undo): the windows that stick out of it are
-        // maximised again here, and the one in front stays in front.
-        private static void RefitMaximized(Native.RECT wa)
+        // Debounce the two strip registrations and Explorer notifications. Unlike
+        // the work-area watchdog, this never moves a window on a recurring timer.
+        private static readonly System.Threading.Timer RefitTimer =
+            new System.Threading.Timer(_ => RefitOpenWindows());
+
+        internal static void QueueWorkAreaRefit() => RefitTimer.Change(350, System.Threading.Timeout.Infinite);
+
+        internal static void RefitActivated(IntPtr h)
+        {
+            // Foreground sampling already deduplicates activations. Do not retry
+            // merely because the same window moves while the user is dragging.
+            RefitOne(h);
+        }
+
+        private static void RefitOpenWindows()
+        {
+            try { EnumWindows((h, _) => { RefitOne(h); return true; }, IntPtr.Zero); }
+            catch (Exception e) { Program.Log("подогнать окна: " + e.Message); }
+        }
+
+        private static void RefitOne(IntPtr h)
         {
             try
             {
-                var fg = GetForegroundWindow();
-                var redo = new List<IntPtr>();
-                EnumWindows((h, l) =>
-                {
-                    try
-                    {
-                        if (!IsWindowVisible(h) || !Native.IsZoomed(h) || Foreground.Own.Contains(h.ToInt64())) return true;
-                        if (ShellClasses.Contains(ClassOf(h))) return true;
-                        if (!Native.GetWindowRect(h, out var r)) return true;
-                        // on this screen at all?
-                        if (r.Right <= wa.Left || r.Left >= wa.Right) return true;
-                        const int slack = 12; // a maximised window's frame hangs over by a few pixels
-                        if (r.Top < wa.Top - slack || r.Bottom > wa.Bottom + slack || r.Left < wa.Left - slack || r.Right > wa.Right + slack ||
-                            r.Bottom < wa.Bottom - slack || r.Right < wa.Right - slack)
-                            redo.Add(h);
-                    }
-                    catch { }
-                    return true;
-                }, IntPtr.Zero);
-                foreach (var h in redo)
-                {
-                    ShowWindow(h, SW_RESTORE);
-                    ShowWindow(h, 3 /* SW_MAXIMIZE */);
-                }
-                if (redo.Count > 0)
-                {
-                    if (fg != IntPtr.Zero && IsWindow(fg)) Bring(fg);
-                    Program.Log("рабочая область: развёрнутых окон подогнано: " + redo.Count);
-                }
+                if (!Taskworthy(h) || IsIconic(h) || GetWindow(h, GW_OWNER) != IntPtr.Zero) return;
+                long style = GetWindowLongPtr(h, -16 /* GWL_STYLE */).ToInt64();
+                if ((style & 0x00C00000 /* WS_CAPTION */) != 0x00C00000 ||
+                    (style & 0x00040000 /* WS_THICKFRAME */) == 0) return;
+                // Do not touch a topmost app or dialog, even if it is taskworthy.
+                if ((GetWindowLongPtr(h, GWL_EXSTYLE).ToInt64() & 8 /* WS_EX_TOPMOST */) != 0) return;
+                uint thread = GetWindowThreadProcessId(h, out _);
+                var gui = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+                if (GetGUIThreadInfo(thread, ref gui) && (gui.Flags & (2 | 4)) != 0) return; // move/size or popup menu
+                var monitor = Native.MonitorFromWindow(h, 0);
+                if (monitor == IntPtr.Zero) return;
+                var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
+                if (!Native.GetMonitorInfo(monitor, ref mi) || !Native.GetWindowRect(h, out var raw)) return;
+                var visible = raw;
+                if (Native.DwmGetWindowAttribute(h, 9 /* extended frame bounds */, out var actual, Marshal.SizeOf(typeof(Native.RECT))) == 0)
+                    visible = actual;
+                var m = mi.rcMonitor;
+                if (!Native.IsZoomed(h) && visible.Left <= m.Left && visible.Top <= m.Top &&
+                    visible.Right >= m.Right && visible.Bottom >= m.Bottom) return; // fullscreen, not maximized
+                var work = mi.rcWork;
+                if (!AppBar.ConstrainToStrips(monitor, ref work) || work.Top >= work.Bottom) return;
+                if (visible.Top >= work.Top && visible.Bottom <= work.Bottom) return;
+                var fit = WorkAreaGeometry.Fit(visible, work);
+                bool sameHeight = fit.Bottom - fit.Top == visible.Bottom - visible.Top;
+                // DWM frame bounds exclude invisible resize borders. Apply the
+                // visible delta to the raw bounds while preserving X and width.
+                Native.SetWindowPos(h, IntPtr.Zero, raw.Left, raw.Top + fit.Top - visible.Top,
+                    raw.Right - raw.Left, raw.Bottom - raw.Top + (fit.Bottom - fit.Top) - (visible.Bottom - visible.Top),
+                    Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | 0x4000 /* SWP_ASYNCWINDOWPOS */ |
+                    (sameHeight ? Native.SWP_NOSIZE : 0));
             }
-            catch (Exception e) { Program.Log("подогнать окна: " + e.Message); }
+            catch { /* a window may disappear during enumeration */ }
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GuiThreadInfo
+        {
+            internal int Size;
+            internal int Flags;
+            internal IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+            internal Native.RECT CaretRect;
+        }
+
+        [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
 
         // Windows' taskbar is back: the work area by it again (Windows recounts it
         // only when an app bar moves, so it is set here once)
