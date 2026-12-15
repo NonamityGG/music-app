@@ -41,6 +41,8 @@ const DEFAULTS = {
   yaName: '',
   yaPlus: false,
   theme: 'dark', // see theme.js
+  glassFinish: 'frosted', // 'frosted' | 'clear', shared by the glass colors
+  glassEffects: true, // live optical blur on small navigation surfaces
   gapless: true, // the next track starts the instant the current one ends
   endless: true, // when the queue ends, similar music keeps playing
   intro: true, // launch animation (read by the inline intro in index.html)

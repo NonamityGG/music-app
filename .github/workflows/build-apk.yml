@@ -61,6 +61,21 @@ jobs:
       - name: Build web part
         run: npm run build
 
+      - name: Verify tablet and phone glass UI
+        if: github.ref == 'refs/heads/player-glass'
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          node tests/glass-ui.mjs
+
+      - name: Save tablet and phone previews
+        if: always() && github.ref == 'refs/heads/player-glass'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rezonans-Tablet-Glass-Preview
+          path: glass-preview/*.png
+          if-no-files-found: warn
+
       - name: Copy web part into Android project
         run: npx cap sync android
 

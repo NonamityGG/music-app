@@ -2941,14 +2941,7 @@ body.has-mini .snack {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent);
 }
 
-/* =====================================================================
-   Liquid Glass: frosted panels over soft colour clouds.
-   Real blur is expensive when what's behind it moves (the waves draw 60
-   times a second), so only the small floating chrome — tab bar, mini player,
-   the header while scrolled, toasts — blurs for real. Cards and buttons get
-   the look from layered translucent fills and a bright rim, which costs
-   nothing. The clouds stand still.
-   ===================================================================== */
+/* Glass: static card materials with live blur restricted to navigation. */
 
 .aurora {
   display: none;
@@ -3012,10 +3005,7 @@ body.has-mini .snack {
   pointer-events: none;
 }
 
-/* No live blur: a blurred bar over a scrolling list (or over the circle of a
-   theme switch) is blurred again every frame, which phones can't keep up with —
-   scrolling stuttered and switching dropped frames. The bars are frosted glass
-   that is nearly opaque instead: the same sheen and rim, nothing re-blurred. */
+/* Default: no live blur on notifications or in older WebViews. */
 [data-glass] :is(.tabbar, .mini, .toast, .snack) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -4315,3 +4305,106 @@ html[data-fullscreen] .statusline {
 .lt-entry {
   align-self: flex-start;
 }
+
+/* ---------- Glass finish: shared contours, two optical densities ---------- */
+html[data-glass] {
+  --chrome-radius: 24px;
+  --chrome-rim: color-mix(in srgb, var(--glass-hi) 48%, transparent);
+  --chrome-edge: color-mix(in srgb, var(--glass-edge) 90%, transparent);
+  --chrome-dense: 74%;
+  --chrome-reflect: 17%;
+  --chrome-blur: 13px;
+  --chrome-saturation: 119%;
+  --chrome-top: calc(var(--sat) + 10px);
+  --chrome-inset: 12px;
+  --chrome-head-h: 54px;
+}
+html[data-glass][data-light] { --chrome-dense: 80%; }
+html[data-glass][data-glass-finish='clear'] {
+  --chrome-dense: 48%;
+  --chrome-reflect: 31%;
+  --chrome-blur: 6px;
+  --chrome-saturation: 145%;
+}
+html[data-glass][data-light][data-glass-finish='clear'] { --chrome-dense: 63%; }
+
+html[data-glass] :is(.tabbar, .mini, .page-head, .page-head.scrolled) {
+  border-radius: var(--chrome-radius);
+  background:
+    linear-gradient(165deg, color-mix(in srgb, var(--glass-hi) var(--chrome-reflect), transparent), transparent 49%),
+    var(--glass-bar);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--chrome-edge),
+    inset 0 1px 0 var(--chrome-rim),
+    inset 0 -1px 0 color-mix(in srgb, var(--glass-hi) 16%, transparent),
+    0 7px 21px var(--glass-shadow);
+  transition: none;
+}
+html[data-glass] :is(.tabbar, .mini)::after { content: none; }
+html[data-glass] .page-head {
+  top: var(--chrome-top);
+  margin: var(--chrome-top) var(--chrome-inset) 12px;
+  min-height: var(--chrome-head-h);
+  padding: 5px 15px;
+}
+html[data-glass] .page-head.with-back { padding-left: 6px; }
+html[data-glass] .search-bar { top: calc(var(--chrome-top) + var(--chrome-head-h) + 8px); }
+
+/* No nested filters. The sticky header samples the list only once it
+   scrolls underneath; stationary navigation samples the static background. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-glass]:not([data-glass-lite]) :is(.tabbar, .mini, .page-head.scrolled) {
+    background:
+      linear-gradient(165deg, color-mix(in srgb, var(--glass-hi) var(--chrome-reflect), transparent), transparent 49%),
+      color-mix(in srgb, var(--ink) var(--chrome-dense), transparent);
+    -webkit-backdrop-filter: blur(var(--chrome-blur)) saturate(var(--chrome-saturation));
+    backdrop-filter: blur(var(--chrome-blur)) saturate(var(--chrome-saturation));
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  html[data-glass]:not([data-glass-lite]) :is(.tabbar, .mini, .page-head, .page-head.scrolled) {
+    background: var(--ink);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (min-width: 700px) {
+  html[data-glass] { --chrome-radius: 28px; --chrome-inset: 16px; --chrome-top: calc(var(--sat) + 12px); --chrome-head-h: 62px; }
+  html[data-glass] .page-head { padding-inline: 16px; }
+  html[data-glass] .page-head.with-back { padding-left: 8px; }
+}
+@media (min-width: 700px) and (max-height: 520px) {
+  html[data-glass] { --chrome-head-h: 50px; --chrome-top: calc(var(--sat) + 8px); }
+}
+
+.glass-options { margin-top: 12px; border-radius: 16px; background: var(--surface); padding: 10px 12px; }
+.glass-options > p { margin: 8px 0 0; }
+.glass-finishes { display: flex; gap: 7px; margin-top: 7px; }
+.glass-finish {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 7px 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+.glass-finish[aria-pressed='true'] { border-color: var(--lilac); background: var(--raised); }
+.glass-finish i {
+  width: 18px; height: 18px; flex: none; border-radius: 6px;
+  background: linear-gradient(150deg, #f8eeff, #b9a2ff);
+  border: 1px solid #fff9;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.glass-finish[data-finish='clear'] i { background: linear-gradient(145deg, #fdf2ff 0%, #b183ff4b 38%, #a879ff16 65%, #e0b3ffb0); }
+.theme-preview[data-preview-finish='clear'] :is(.tp-card, .tp-tab) { background: color-mix(in srgb, var(--glass-fill) 40%, transparent); }
+.theme-picker :is(.theme-card, .glass-finish):focus-visible { outline: 2px solid var(--lilac); outline-offset: 3px; }
+.journal-actions { display: flex; gap: 6px; align-items: center; }
+.journal-actions button { min-height: 44px; }

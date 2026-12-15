@@ -14,6 +14,8 @@
         var r = document.documentElement;
         r.setAttribute('data-theme', t);
         if (t.indexOf('glass') === 0) r.setAttribute('data-glass', '');
+        r.setAttribute('data-glass-finish', s.glassFinish === 'clear' ? 'clear' : 'frosted');
+        if (s.glassEffects === false) r.setAttribute('data-glass-lite', '');
         if (t === 'light' || t === 'glass-light') r.setAttribute('data-light', '');
       } catch (e) {}
     </script>

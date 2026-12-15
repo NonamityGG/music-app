@@ -13,7 +13,7 @@ import { settings, saveSettings, getJournal, clearJournal, load, save, logError 
 import { storageEstimate } from './db.js';
 import { wavesPicker } from './wave-settings.js';
 import { SOURCES } from './importers.js';
-import { THEMES, setTheme, currentTheme } from './theme.js';
+import { THEMES, setTheme, currentTheme, currentGlassFinish, setGlassFinish, setGlassEffects } from './theme.js';
 import { setFullscreen } from './screen.js';
 import {
   trackList,
@@ -706,6 +706,25 @@ function transferAccounts(rerender) {
 // Theme cards: each one is a tiny mock of the app drawn with that theme's own colours.
 function themePicker() {
   const grid = h('div', { class: 'theme-grid' });
+  const finishes = h('div', { class: 'glass-finishes', role: 'group', 'aria-label': 'Фактура стекла' });
+  const wrap = h('div', { class: 'theme-picker' }, grid,
+    h('div', { class: 'glass-options' }, h('div', { class: 'row-name' }, 'Фактура стекла'), finishes,
+      h('p', { class: 'muted small' }, 'Подходит к любой из трёх стеклянных тем.')));
+  const syncFinish = () => {
+    for (const b of finishes.children) b.setAttribute('aria-pressed', String(currentTheme().glass && b.dataset.finish === currentGlassFinish()));
+    for (const p of grid.querySelectorAll('.theme-preview[data-glass]')) p.dataset.previewFinish = currentGlassFinish();
+  };
+  for (const [finish, name] of [['frosted', 'Матовое стекло'], ['clear', 'Прозрачное стекло']]) {
+    const b = h('button', {
+      type: 'button', class: 'glass-finish', 'data-finish': finish,
+      onclick: () => {
+        setGlassFinish(finish);
+        if (!currentTheme().glass) setTheme('glass-violet', null, paint);
+        else syncFinish();
+      },
+    }, h('i', { 'aria-hidden': 'true' }), name);
+    finishes.appendChild(b);
+  }
   const paint = () => {
     clear(grid);
     const cur = currentTheme().id;
@@ -724,10 +743,14 @@ function themePicker() {
           {
             class: 'theme-card' + (t.id === cur ? ' active' : ''),
             'aria-pressed': t.id === cur ? 'true' : 'false',
+            'data-pick-theme': t.id,
             onclick: (e) => {
               if (t.id === currentTheme().id) return;
-              // the new theme spreads from the tapped card
-              setTheme(t.id, { x: e.clientX, y: e.clientY }, paint);
+              const refocus = document.activeElement === e.currentTarget;
+              setTheme(t.id, { x: e.clientX, y: e.clientY }, () => {
+                paint();
+                if (refocus) grid.querySelector('[data-pick-theme="' + t.id + '"]')?.focus({ preventScroll: true });
+              });
             },
           },
           preview,
@@ -736,9 +759,10 @@ function themePicker() {
         )
       );
     }
+    syncFinish();
   };
   paint();
-  return grid;
+  return wrap;
 }
 
 export function profileView() {
@@ -771,6 +795,7 @@ export function profileView() {
           { class: 'card-box intro-box' },
           toggleRow('Заставка при запуске', 'Короткая анимация, когда открываешь приложение', settings.intro !== false, (v) => saveSettings({ intro: v })),
           replay,
+          toggleRow('Живое размытие стекла', 'Можно отключить, если на планшете прокрутка подтормаживает. Блики и форма останутся.', settings.glassEffects !== false, setGlassEffects),
           toggleRow('Полноэкранный режим', 'Без системных полос сверху и снизу — время, сеть и заряд показывает само приложение. Полосы появляются на миг, если провести от края экрана', settings.fullscreen !== false, (v) => setFullscreen(v))
         )
       )
@@ -852,21 +877,38 @@ export function profileView() {
 
     // --- error journal ---
     const journal = getJournal().slice(0, 15);
-    add(body, 
-      section(
-        'Журнал ошибок',
-        journal.length ? h('button', { class: 'btn btn-text small', onclick: () => (clearJournal(), render()) }, 'Очистить') : null,
-        journal.length
-          ? h(
-              'div',
-              { class: 'journal' },
-              journal.map((j) =>
-                h('div', { class: 'journal-row' }, h('span', { class: 'muted small' }, new Date(j.at).toLocaleString('ru-RU') + ', ' + j.where), h('div', null, j.msg))
-              )
+    let journalOpen = load('journalOpen', false) === true;
+    const journalBody = h(
+      'div',
+      { id: 'profile-error-journal', hidden: !journalOpen },
+      journal.length
+        ? h(
+            'div',
+            { class: 'journal' },
+            journal.map((j) =>
+              h('div', { class: 'journal-row' }, h('span', { class: 'muted small' }, new Date(j.at).toLocaleString('ru-RU') + ', ' + j.where), h('div', null, j.msg))
             )
-          : h('div', { class: 'muted pad' }, 'Ошибок нет. Если что-то сломается — сделай скриншот этого раздела.')
-      )
+          )
+        : h('div', { class: 'muted pad' }, 'Ошибок нет. Если что-то сломается — сделай скриншот этого раздела.')
     );
+    const journalClear = journal.length
+      ? h('button', { type: 'button', class: 'btn btn-text small', hidden: !journalOpen, onclick: () => (clearJournal(), render()) }, 'Очистить')
+      : null;
+    const journalToggle = h('button', { type: 'button', class: 'btn btn-text small', 'aria-controls': journalBody.id });
+    function showJournal() {
+      journalBody.hidden = !journalOpen;
+      if (journalClear) journalClear.hidden = !journalOpen;
+      journalToggle.setAttribute('aria-expanded', String(journalOpen));
+      journalToggle.textContent = journalOpen ? 'Свернуть' : 'Показать';
+      journalToggle.setAttribute('aria-label', journalToggle.textContent + ' журнал ошибок');
+    }
+    journalToggle.addEventListener('click', () => {
+      journalOpen = !journalOpen;
+      save('journalOpen', journalOpen);
+      showJournal();
+    });
+    showJournal();
+    add(body, section('Журнал ошибок', h('div', { class: 'journal-actions' }, journalClear, journalToggle), journalBody));
 
     add(body, h('div', { class: 'list-meta center' }, `Резонанс ${VERSION}`));
   };
