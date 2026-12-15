@@ -20,6 +20,7 @@ export const PC_PALETTES = [
   { id: 'gold', name: 'Золото', colors: ['#b8742b', '#f5c96a', '#fff3cf'] },
   { id: 'mono', name: 'Серебро', colors: ['#7d8590', '#d4d9e0', '#ffffff'] },
   { id: 'cover', name: 'Из обложки', colors: ['#7c4dff', '#c3a6ff', '#ff6fd8'] },
+  { id: 'custom', name: 'Своя палитра', colors: ['#7650c9', '#b79be8', '#f0d8ff'] },
 ];
 
 const PC_STYLES = [
@@ -43,6 +44,11 @@ export function install() {
 export function setCoverColors(colors) {
   const p = waves.PALETTES.find((x) => x.id === 'cover');
   if (p && colors && colors.length === 3) p.colors = colors;
+}
+
+export function setCustomColors(colors) {
+  const p = waves.PALETTES.find((x) => x.id === 'custom');
+  if (p && Array.isArray(colors) && colors.length === 3) p.colors = colors;
 }
 
 // ---------- helpers ----------

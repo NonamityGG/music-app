@@ -232,10 +232,11 @@ function update(t, dt) {
     }
   }
 
+  const intensity = cfg.intensity ?? 1; // desktop only; phone stays unchanged
   // bass transient: how much the low end jumped since the previous frame
   let bassRaw = 0;
   for (let i = 0; i < 6; i++) bassRaw += target[i];
-  bassRaw /= 6;
+  bassRaw = (bassRaw / 6) * intensity;
   const flux = Math.max(0, bassRaw - prevBassRaw);
   prevBassRaw = bassRaw;
   beatPulse = Math.max(beatPulse * Math.exp(-dt / 0.12), Math.min(1, flux * 7));
@@ -259,6 +260,7 @@ function update(t, dt) {
       const rel = (v - avgLevel[i]) / Math.max(0.14, peakLevel[i] - avgLevel[i]);
       out = Math.min(1, 0.12 * v + 0.88 * Math.max(0, rel));
     }
+    out = Math.min(1, out * intensity);
     // rise at once, fall with gravity, like a level meter
     if (out >= bands[i]) {
       bands[i] += (out - bands[i]) * (1 - Math.exp(-dt / 0.018));
@@ -273,7 +275,7 @@ function update(t, dt) {
   }
   // the line glides between frames instead of snapping (snapping looks like noise)
   const kw = 1 - Math.exp(-dt / (cfg.style === 'scope' ? 0.07 : 0.02));
-  for (let j = 0; j < WAVE; j++) wave[j] += (waveTarget[j] - wave[j]) * kw;
+  for (let j = 0; j < WAVE; j++) wave[j] += (Math.max(-1, Math.min(1, waveTarget[j] * intensity)) - wave[j]) * kw;
   energy = e / BANDS;
   bass = b / 8;
   mid = m / 24;

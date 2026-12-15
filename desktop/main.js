@@ -66,6 +66,7 @@ const DEFAULTS = {
   appearance: AESTHETIC_PREVIEW ? 'aesthetic' : 'classic',
   style: 'neon',
   palette: 'violet',
+  customPalette: [...colors.PALETTES.plum],
   lastPalette: 'violet', // the last fixed palette (Windows colours when "from the cover")
   bg: 'glass-violet',
   aestheticBg: 'botanical',
@@ -75,7 +76,9 @@ const DEFAULTS = {
   clouds: true,
   vignette: true,
   waveSize: 1,
-  waveBright: 0.92,
+  waveBright: 0.92, // opacity; keep the existing setting for older profiles
+  waveLuma: 1,
+  waveIntensity: 1,
   wavePos: 0.5,
   fps: AESTHETIC_PREVIEW ? 30 : 60,
   text: 'lyrics', // off | lyrics | track | clock | custom
@@ -123,7 +126,7 @@ const CHOICES = {
   appearance: ['classic', 'aesthetic'],
   cursorStyle: ['auto', 'original', 'authentic'],
   style: ['neon', 'ribbons', 'capsules', 'dots', 'rings', 'scope', 'horizon', 'orb'],
-  palette: ['violet', 'plum', 'rose', 'azure', 'emerald', 'amber', 'neon', 'sunset', 'mint', 'ice', 'aurora', 'fire', 'sakura', 'gold', 'mono', 'cover'],
+  palette: ['violet', 'plum', 'rose', 'azure', 'emerald', 'amber', 'neon', 'sunset', 'mint', 'ice', 'aurora', 'fire', 'sakura', 'gold', 'mono', 'cover', 'custom'],
   bg: ['glass-violet', 'glass-black', 'glass-palette', 'aurora', 'ember', 'dark', 'amoled', 'windows', 'image', 'botanical', 'himalayan'],
   aestheticBg: ['glass-violet', 'glass-black', 'glass-palette', 'aurora', 'ember', 'dark', 'amoled', 'windows', 'image', 'botanical', 'himalayan'],
   text: ['off', 'lyrics', 'track', 'clock', 'custom'],
@@ -140,7 +143,9 @@ const RANGES = {
   bgDim: [0, 0.85],
   bgBlur: [0, 40],
   waveSize: [0.4, 1.8],
-  waveBright: [0.2, 1],
+  waveBright: [0, 1],
+  waveLuma: [0.2, 1.65],
+  waveIntensity: [0, 2],
   wavePos: [0.2, 0.8],
   textSize: [0.5, 1.8],
   textOpacity: [0.1, 1],
@@ -161,6 +166,9 @@ function sanitize(patch) {
     } else if (RANGES[k]) {
       const n = Number(v);
       if (Number.isFinite(n)) out[k] = Math.max(RANGES[k][0], Math.min(RANGES[k][1], n));
+    } else if (k === 'customPalette') {
+      const palette = colors.customTriplet(v);
+      if (palette) out[k] = palette;
     } else if (Array.isArray(DEFAULTS[k])) {
       // lists of short strings, or of { path, name } (the pins)
       if (!Array.isArray(v)) continue;
@@ -202,7 +210,7 @@ function view() {
     bgUrl: bgUrl(),
     windowsUrl: windowsUrl(),
     imageUrl: imageUrl(),
-    paletteColors: colors.PALETTES[settings.palette === 'cover' ? settings.lastPalette : settings.palette] || colors.PALETTES.violet,
+    paletteColors: settings.palette === 'custom' ? settings.customPalette : colors.PALETTES[systemPalette()] || colors.PALETTES.violet,
     colorsSaved: !!winBackup,
     selftest: SELFTEST,
   };
@@ -457,7 +465,7 @@ function applyCursors(force) {
     cursorsSent = 'off';
     return;
   }
-  const pal = settings.palette === 'cover' ? settings.lastPalette : settings.palette;
+  const pal = systemPalette();
   const style = settings.cursorStyle === 'auto' ? (settings.appearance === 'aesthetic' ? 'authentic' : 'original') : settings.cursorStyle;
   const [c1, c2, c3] = style === 'authentic'
     ? ['#7670a8', '#e3e3f2', '#b6a9dc']
@@ -2050,7 +2058,7 @@ function applyWinColors(force) {
     if (!want[g] && winBackup.applied[g]) for (const k of GROUPS[g]) if (winBackup.values[k]) back[k] = winBackup.values[k];
   }
   if (Object.keys(back).length) hostSend({ cmd: 'winColorsRestore', values: back });
-  const pal = settings.palette === 'cover' ? settings.lastPalette : settings.palette;
+  const pal = systemPalette();
   const c = colors.forPalette(pal);
   const cmd = { cmd: 'winColorsSet' };
   if (want.accent) Object.assign(cmd, { accent: c.accent, palette: c.palette, highlight: c.highlight, hot: c.hot });
@@ -2074,6 +2082,10 @@ function restoreAllColors() {
 
 // ---------- settings changes ----------
 
+function systemPalette() {
+  return settings.palette === 'cover' || settings.palette === 'custom' ? settings.lastPalette : settings.palette;
+}
+
 function saveSettingsPatch(patch) {
   const clean = sanitize(patch);
   if ('bg' in clean && (clean.appearance || settings.appearance) === 'aesthetic') {
@@ -2082,7 +2094,7 @@ function saveSettingsPatch(patch) {
   }
   const prev = { ...settings };
   Object.assign(settings, clean);
-  if (clean.palette && clean.palette !== 'cover') settings.lastPalette = clean.palette;
+  if (clean.palette && clean.palette !== 'cover' && clean.palette !== 'custom') settings.lastPalette = clean.palette;
   writeSettings();
   const changed = (k) => k in clean && clean[k] !== prev[k];
 

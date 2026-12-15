@@ -69,4 +69,9 @@ function forPalette(paletteId) {
   };
 }
 
-module.exports = { PALETTES, forPalette, mix };
+function customTriplet(value) {
+  if (!Array.isArray(value) || value.length !== 3 || !Array.from(value).every((c) => typeof c === 'string' && /^#[\da-f]{6}$/i.test(c))) return null;
+  return value.map((c) => c.toLowerCase());
+}
+
+module.exports = { PALETTES, forPalette, mix, customTriplet };

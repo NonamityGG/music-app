@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
+import { hexToHsv, hsvToHex, wheelPoint } from '../desktop/web/palette-editor.mjs';
 
 const require = createRequire(import.meta.url);
 const lyrics = require('../desktop/lib/lyrics.js');
@@ -95,4 +96,25 @@ test('Aesthetic palettes are available without changing the Classic Violet palet
     assert.match(palette.accent, /^#[0-9a-f]{6}$/);
     assert.equal(palette.palette.length, 8);
   }
+});
+
+test('custom desktop palette accepts three real RGB colours and no other payload', () => {
+  assert.deepEqual(colors.customTriplet(['#AABBCC', '#123456', '#000000']), ['#aabbcc', '#123456', '#000000']);
+  for (const invalid of [null, ['#123'], ['#123456', '#123456', 'red'], Array(3), ['#000000', '#ffffff', '#123456', '#ffffff']]) {
+    assert.equal(colors.customTriplet(invalid), null);
+  }
+});
+
+test('the color wheel maps directions and round-trips dark and vivid colors', () => {
+  assert.deepEqual(wheelPoint(0, -1), { h: 0, s: 1 });
+  assert.deepEqual(wheelPoint(1, 0), { h: 90, s: 1 });
+  assert.deepEqual(wheelPoint(-2, 0), { h: 270, s: 1 });
+  assert.equal(wheelPoint(0, 0).s, 0);
+  assert.equal(hsvToHex(0, 1, 1), '#ff0000');
+  assert.equal(hsvToHex(120, 1, 1), '#00ff00');
+  for (const hex of ['#000000', '#ffffff', '#7650c9', '#29132f', '#4000f0']) {
+    const { h, s, v } = hexToHsv(hex);
+    assert.equal(hsvToHex(h, s, v), hex);
+  }
+  assert.equal(hexToHsv('#123'), null);
 });

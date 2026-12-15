@@ -83,11 +83,13 @@ function apply(s) {
   body.style.setProperty('--blur', `${s.bgBlur || 0}px`);
   body.style.setProperty('--blur-k', String((s.bgBlur || 0) / 500));
   body.style.setProperty('--wb', String(s.waveBright ?? 0.92));
+  body.style.setProperty('--wave-luma', String(s.waveLuma ?? 1));
   words.style.setProperty('--ts', String(s.textSize ?? 1));
   words.style.setProperty('--to', String(s.textOpacity ?? 0.55));
   if (s.bgUrl !== prevBg) loadPhoto(s.bgUrl);
+  looks.setCustomColors(s.customPalette);
   paintColors();
-  waves.configure({ style: s.style || 'neon', palette: s.palette || 'violet', light: false, maxFps: s.fps || 60 });
+  waves.configure({ intensity: s.waveIntensity ?? 1, style: s.style || 'neon', palette: s.palette || 'violet', light: false, maxFps: s.fps || 60 });
   waves.burst(1500);
   waves.kick();
   curKey = '\u0000'; // the look may have changed: draw the words again
