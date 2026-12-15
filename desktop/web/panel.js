@@ -313,7 +313,8 @@ const BGS = [
   ['amoled', 'Чёрный AMOLED', '#000'],
   ['windows', 'Мои обои Windows', ''],
   ['image', 'Свой рисунок', ''],
-  ['botanical', 'Папоротник · фото', "url('botanical.webp') center / cover no-repeat"],
+  ['botanical', 'Фиолетовая ночь', "url('violet-night.webp') center / cover no-repeat"],
+  ['himalayan', 'Гималаи в сумерках', "url('himalayan-dusk.webp') center / cover no-repeat"],
 ];
 
 function bgTiles() {
@@ -503,7 +504,7 @@ const PAGES = {
   bg() {
     const isPhoto = S.bg === 'windows' || S.bg === 'image';
     return [
-      sec('Фон', bgTiles(), hint('Фото «Fern Leaves»: Becky Phan, CC0 1.0. Обои для «Классики» и Aesthetic выбираются отдельно.')),
+      sec('Фон', bgTiles(), hint('«Фиолетовая ночь»: Vincentiu Solomon. «Гималаи в сумерках»: Aaron Benson. Фото под CC0 1.0. В каждой теме можно сохранить свои обои.')),
       isPhoto
         ? sec(
             'Картинка',

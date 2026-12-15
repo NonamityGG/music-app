@@ -32,4 +32,9 @@ Electron + установщик NSIS. Версия берётся из `package.
 
 В GitHub Actions скачай артефакт **Rezonans-Aesthetic-Windows-x64-portable**, распакуй ZIP целиком и запусти `Rezonans.exe`. Сначала полностью выйди из обычного «Резонанса»: не запускай две оболочки одновременно. У пробной сборки отдельные настройки и выключенный автозапуск. Она не устанавливается поверх обычной версии при запуске из ZIP. Системный Alt+Tab включён для нового пробного профиля.
 
-Обои «Папоротник»: [Fern Leaves](https://commons.wikimedia.org/wiki/File:Fern_Leaves_(Unsplash).jpg), Becky Phan, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Фотография обрезана до 3840 × 2160 и сохранена в WebP.
+Во вкладке «Фон» доступны два фото. По умолчанию в Aesthetic выбрана «Фиолетовая ночь»; у «Классики» своя настройка фона.
+
+- «Фиолетовая ночь»: [Sublime purple night sky](https://commons.wikimedia.org/wiki/File:Sublime_purple_night_sky_(Unsplash).jpg), Vincentiu Solomon, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- «Гималаи в сумерках»: [Himalayan peaks](https://commons.wikimedia.org/wiki/File:Himalayan_peaks_(Unsplash).jpg), Aaron Benson, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Обе фотографии обрезаны до 3840 × 2160 и сохранены в WebP. Слева в приложении добавляется тёмный градиент для читаемости значков.
