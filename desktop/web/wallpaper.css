@@ -24,7 +24,7 @@ body {
 
 body[data-bg='botanical'] {
   background-color: #101714;
-  background-image: linear-gradient(90deg, rgba(6,14,12,.54), rgba(6,14,12,.20) 65%, rgba(6,14,12,.22)), url('botanical.webp');
+  background-image: linear-gradient(90deg, rgba(22,12,35,.60), rgba(20,12,30,.19) 65%, rgba(16,12,26,.21)), url('botanical.webp');
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;

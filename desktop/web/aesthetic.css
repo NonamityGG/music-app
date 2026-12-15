@@ -1,23 +1,23 @@
 /* Aesthetic is a restrained, optional skin. Keep native icon pixels intact. */
 body[data-appearance="aesthetic"] {
-  --muted: #b7bfca;
-  --faint: #949eac;
-  --card: #1c232d;
-  --card-hi: #293342;
-  --edge: rgba(232, 241, 252, .12);
+  --muted: #c6bad4;
+  --faint: #a398b2;
+  --card: #251d34;
+  --card-hi: #342847;
+  --edge: rgba(229, 210, 253, .13);
 }
 body[data-appearance="aesthetic"] .panel,
 body[data-appearance="aesthetic"] .bar,
 body[data-appearance="aesthetic"] .tb,
 body[data-appearance="aesthetic"] .isl {
-  background: linear-gradient(160deg, #1d2530, #111720 62%);
+  background: linear-gradient(160deg, #2a1d3d, #181122 62%);
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px var(--edge), 0 5px 16px #0005;
   backdrop-filter: none;
 }
 body[data-appearance="aesthetic"] .bar,
 body[data-appearance="aesthetic"] .tb {
-  background: #171d26f2;
+  background: #20162cf2;
 }
 body[data-appearance="aesthetic"] .bar { border-radius: 0 0 10px 10px; }
 body[data-appearance="aesthetic"] .tb { border-radius: 10px 10px 0 0; }
@@ -28,12 +28,12 @@ body[data-appearance="aesthetic"].clearable.clear .tb {
 body[data-appearance="aesthetic"] .head { height: 54px; }
 body[data-appearance="aesthetic"] .tabs {
   border-radius: 8px;
-  background: #111720;
+  background: #181122;
 }
 body[data-appearance="aesthetic"] .tab-ind {
   border-radius: 6px;
-  background: #41395d;
-  box-shadow: inset 0 0 0 1px #b6a9dc55;
+  background: #4a3465;
+  box-shadow: inset 0 0 0 1px #c9aced55;
 }
 body[data-appearance="aesthetic"] .card,
 body[data-appearance="aesthetic"] .tg,
@@ -46,18 +46,18 @@ body[data-appearance="aesthetic"] .st {
 }
 body[data-appearance="aesthetic"] .now {
   border-radius: 10px;
-  background: linear-gradient(105deg, #27263a, #1c232d 72%);
-  box-shadow: inset 0 0 0 1px #b6a9dc36;
+  background: linear-gradient(105deg, #36254a, #251d34 72%);
+  box-shadow: inset 0 0 0 1px #c9aced38;
 }
 body[data-appearance="aesthetic"] .st.on,
 body[data-appearance="aesthetic"] .bg.on {
-  background: #29263a;
-  box-shadow: inset 0 0 0 1px #b6a9dc;
+  background: #38294e;
+  box-shadow: inset 0 0 0 1px #c4a8ef;
 }
 body[data-appearance="aesthetic"] .tile:hover,
 body[data-appearance="aesthetic"] .tile.sel,
 body[data-appearance="aesthetic"] .app:hover {
-  background-color: #a7b6cf24;
+  background-color: #c6a9f024;
 }
 body[data-appearance="aesthetic"] .tile img,
 body[data-appearance="aesthetic"] .row img,
@@ -66,7 +66,7 @@ body[data-appearance="aesthetic"] .app img {
 }
 body[data-appearance="aesthetic"] .bg-pic { border-radius: 6px; }
 body[data-appearance="aesthetic"] .news {
-  background: #1c232d;
+  background: #251d34;
   border-radius: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
