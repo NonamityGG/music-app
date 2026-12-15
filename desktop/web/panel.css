@@ -160,6 +160,24 @@ svg {
   color: var(--text);
 }
 
+.head-exit {
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.head-exit:hover {
+  background: var(--card-hi);
+}
+
+.head .x {
+  margin-left: 0;
+  flex: none;
+}
+
 /* ---------- tabs ---------- */
 
 .tabs {
@@ -958,4 +976,13 @@ input[type='range']:active::-webkit-slider-thumb {
   line-height: 1.5;
   padding: 0 6px;
   user-select: text;
+}
+
+.news > summary {
+  cursor: pointer;
+  padding-right: 28px;
+  font-weight: 600;
+}
+.news[open] > summary {
+  margin-bottom: 8px;
 }

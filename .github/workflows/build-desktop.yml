@@ -2,8 +2,8 @@ name: Собрать Резонанс для ПК
 
 on:
   push:
-    # pc-dev, connect-dev: test builds without a release
-    branches: [main, pc-dev, connect-dev]
+    # Feature branches build test installers without publishing a release.
+    branches: [main, pc-dev, connect-dev, pc-aesthetic]
     paths:
       - 'desktop/**'
       - 'src/waves.js'
@@ -24,11 +24,13 @@ permissions:
   contents: write
 
 concurrency:
-  group: desktop
+  group: ${{ github.ref == 'refs/heads/pc-aesthetic' && 'desktop-aesthetic' || 'desktop' }}
   cancel-in-progress: false
 
 jobs:
   build:
+    # pc-aesthetic builds on push, including while its pull request is a draft.
+    if: github.event_name != 'pull_request' || github.head_ref != 'pc-aesthetic'
     runs-on: windows-latest
     defaults:
       run:
@@ -40,7 +42,11 @@ jobs:
       - name: Version
         run: |
           $v = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
-          if ('${{ github.ref }}' -ne 'refs/heads/main') { $v = "$v-dev.${{ github.run_number }}" }
+          if ($env:GITHUB_REF -eq 'refs/heads/pc-aesthetic') {
+            $v = "$v-aesthetic.${{ github.run_number }}"
+          } elseif ($env:GITHUB_REF -ne 'refs/heads/main') {
+            $v = "$v-dev.${{ github.run_number }}"
+          }
           echo "PC_VERSION=$v" >> $env:GITHUB_ENV
           echo "version $v"
 
@@ -90,6 +96,13 @@ jobs:
         run: |
           $exe = Get-ChildItem desktop/release/win-unpacked -Filter Rezonans.exe | Select-Object -First 1
           $env:REZONANS_SELFTEST = '1'
+          $profilePath = Join-Path $env:APPDATA 'Rezonans'
+          if ($env:GITHUB_REF -eq 'refs/heads/pc-aesthetic') {
+            $profilePath = Join-Path $env:APPDATA 'RezonansAesthetic'
+            $testProfile = New-Item -ItemType Directory -Force $profilePath
+            @{ appearance = 'aesthetic'; aestheticBg = 'botanical'; firstRun = $false; autostart = $false } |
+              ConvertTo-Json | Set-Content -Encoding utf8NoBOM (Join-Path $testProfile.FullName 'settings.json')
+          }
           New-Item -ItemType Directory -Force smoke | Out-Null
           $before = @()
           $before += reg query "HKCU\Software\Microsoft\Windows\DWM" 2>&1
@@ -240,8 +253,8 @@ jobs:
           [Keys]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
           Start-Sleep -Seconds 2
           Shot "19-winTab-picked"
-          Copy-Item "$env:APPDATA/Rezonans/rezonans.log" smoke/ -ErrorAction SilentlyContinue
-          Copy-Item "$env:APPDATA/Rezonans/settings.json" smoke/ -ErrorAction SilentlyContinue
+          Copy-Item (Join-Path $profilePath 'rezonans.log') smoke/ -ErrorAction SilentlyContinue
+          Copy-Item (Join-Path $profilePath 'settings.json') smoke/ -ErrorAction SilentlyContinue
           Get-Process Rezonans, RezonansHost -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, MainWindowTitle | Out-String | Set-Content smoke/processes.txt
           Get-Process Rezonans -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
@@ -258,7 +271,7 @@ jobs:
       # the logs and the screen picture go to the ci-smoke branch, where they can be
       # read without the Actions log storage
       - name: Share smoke results
-        if: always()
+        if: always() && github.ref != 'refs/heads/pc-aesthetic'
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "smoke-repo"
           New-Item -ItemType Directory -Force $dir | Out-Null
@@ -277,6 +290,25 @@ jobs:
         with:
           name: installer
           path: desktop/release/*.exe
+          if-no-files-found: error
+
+      # Actions packages this directory as a ZIP; keep the EXE beside its resources.
+      - name: Upload Aesthetic portable ZIP
+        if: github.ref == 'refs/heads/pc-aesthetic'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Rezonans-Aesthetic-Windows-x64-portable
+          path: desktop/release/win-unpacked/
+          if-no-files-found: error
+
+      - name: Link Aesthetic downloads in the summary
+        if: github.ref == 'refs/heads/pc-aesthetic'
+        run: |
+          $asset = Get-ChildItem desktop/release -Filter '*setup.exe' | Select-Object -First 1
+          $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          "Windows x64: скачай [Artifacts → Rezonans-Aesthetic-Windows-x64-portable]($runUrl#artifacts), распакуй ZIP целиком и запусти Rezonans.exe." >> $env:GITHUB_STEP_SUMMARY
+          "Установщик $($asset.Name) тоже доступен в installer, но может заменить установленную версию. Для проверки лучше использовать переносную сборку." >> $env:GITHUB_STEP_SUMMARY
+          "Пробная сборка ветки pc-aesthetic. Основной релиз не меняется." >> $env:GITHUB_STEP_SUMMARY
 
       - name: Release
         if: github.ref == 'refs/heads/main'

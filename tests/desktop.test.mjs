@@ -2,10 +2,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { EventEmitter } from 'node:events';
 
 const require = createRequire(import.meta.url);
 const lyrics = require('../desktop/lib/lyrics.js');
 const colors = require('../desktop/lib/colors.js');
+const { stopHost } = require('../desktop/lib/shutdown.js');
+
+test('quit releases the keyboard shortcuts first and waits for the helper to close', async () => {
+  const host = new EventEmitter();
+  let sent;
+  host.stdin = { writable: true, end: (data) => { sent = data.trim().split('\n').map(JSON.parse); } };
+  let done = false;
+  const stopped = stopHost(host).then((value) => { done = true; return value; });
+  assert.deepEqual(sent, [
+    { cmd: 'shellHooks', on: false, osd: false, alttab: false },
+    { cmd: 'quit' },
+  ]);
+  await Promise.resolve();
+  assert.equal(done, false);
+  host.emit('close');
+  assert.equal(await stopped, true);
+  assert.equal(host.listenerCount('close'), 0);
+});
+
+test('quit does not get stuck when the helper pipe stops responding', async () => {
+  const host = new EventEmitter();
+  host.stdin = { writable: true, end: () => { throw Error('pipe closed'); } };
+  assert.equal(await stopHost(host, 5), false);
+  assert.equal(host.listenerCount('close'), 0);
+});
+
+test('quit does not wait for a missing or already exited helper', async () => {
+  assert.equal(await stopHost(null), true);
+  assert.equal(await stopHost({ exitCode: 0 }), true);
+});
 
 test('LRC lines are read with their times, several stamps per line, sorted', () => {
   const lines = lyrics.parseLrc('[ar: x]\n[00:12.50]Первая\n[00:05.00][01:00.25]Припев\n[00:20]\n[00:30.1]<00:30.10>Слово <00:31.00>за словом');

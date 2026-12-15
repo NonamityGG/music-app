@@ -313,7 +313,7 @@ const BGS = [
   ['amoled', 'Чёрный AMOLED', '#000'],
   ['windows', 'Мои обои Windows', ''],
   ['image', 'Свой рисунок', ''],
-  ['botanical', 'Dark Botanical', "url('botanical.svg') center / cover no-repeat"],
+  ['botanical', 'Папоротник · фото', "url('botanical.webp') center / cover no-repeat"],
 ];
 
 function bgTiles() {
@@ -418,8 +418,8 @@ function newsCard() {
     dismissed = localStorage.getItem('rez.news') || '';
   } catch {}
   if (!S.version || dismissed === S.version) return null;
-  const w = el('div', 'news');
-  w.appendChild(el('h3', '', `Новое в ${S.version}`));
+  const w = el('details', 'news');
+  w.appendChild(el('summary', '', `Что нового в ${S.version}`));
   const ul = el('ul');
   for (const t of [
     'Экран компьютера со звуком на телевизоре с Резонанс OS: «На телевизор» в быстрых настройках или «Транслировать на телевизор» здесь. Код с экрана ТВ нужен только в первый раз. Качество — от «Плавно 720p» до 4K — выбирается в окне трансляции',
@@ -440,6 +440,8 @@ function newsCard() {
     ul.appendChild(el('li', '', t));
   w.appendChild(ul);
   const x = el('button', 'x');
+  x.setAttribute('aria-label', 'Скрыть список изменений');
+  x.title = 'Скрыть список изменений';
   x.appendChild(ic('close', 14));
   x.addEventListener('click', () => {
     try {
@@ -456,11 +458,11 @@ function newsCard() {
 const PAGES = {
   home() {
     return [
-      sec('Оформление приложения', card(
-        row('Внешний вид', 'Новая оболочка только для ПК; функции плеера остаются прежними', seg('appearance', [['classic', 'Классика'], ['aesthetic', 'Aesthetic']]))
-      )),
-      newsCard(),
       nowCard(),
+      sec('Внешний вид', card(
+        row('Тема', null, seg('appearance', [['classic', 'Классика'], ['aesthetic', 'Aesthetic']])),
+        row('Курсоры в цветах темы', 'Формы указателей Windows сохраняются', sw('winCursors'))
+      )),
       (() => {
         const t = el('div', 'toggles');
         t.append(tile('wallpaper', 'Живые обои', 'monitor'), tile('island', 'Остров', 'island'), tile('bar', 'Строка сверху', 'bar'), textTile());
@@ -468,6 +470,7 @@ const PAGES = {
       })(),
       // Резонанс Connect: the screen of this PC on a TV with Резонанс OS
       btnRow(button(castState.live ? `Остановить показ на «${castState.tv}»` : 'Транслировать на телевизор', 'cast', castState.live ? 'on' : '', () => window.rez.shell('cast'))),
+      newsCard(),
       sec('Стиль волн', styleTiles(false)),
       sec('Цвета', card(swatches(), slider('waveSize', 'Размер волн', 0.4, 1.8, 0.05, pct), slider('waveBright', 'Яркость волн', 0.2, 1, 0.02, pct))),
     ];
@@ -500,7 +503,7 @@ const PAGES = {
   bg() {
     const isPhoto = S.bg === 'windows' || S.bg === 'image';
     return [
-      sec('Фон', bgTiles(), hint('Dark Botanical — векторные обои с холстом 3840 × 2160 (4K UHD). Для своих обоев выбирай изображение от 3840 × 2160 пикселей: Резонанс использует исходный файл без уменьшения разрешения.')),
+      sec('Фон', bgTiles(), hint('Фото «Fern Leaves»: Becky Phan, CC0 1.0. Обои для «Классики» и Aesthetic выбираются отдельно.')),
       isPhoto
         ? sec(
             'Картинка',
@@ -692,7 +695,7 @@ const PAGES = {
       sec(
         'Запуск',
         card(
-          row('Запускать вместе с Windows', null, sw('autostart')),
+          S.preview ? hint('В тестовой сборке автозапуск отключён.') : row('Запускать вместе с Windows', null, sw('autostart')),
           row(
             'Способ встраивания обоев',
             'Если обои не встали под значки — попробуй другой',
@@ -797,6 +800,7 @@ function switchTab(id, animate = true) {
 
 $('close').appendChild(ic('close', 16));
 $('close').addEventListener('click', () => window.rez.panel('close'));
+$('quit').addEventListener('click', () => window.rez.action('quit'));
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') window.rez.panel('close');
 });
