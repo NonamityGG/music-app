@@ -2,3 +2,18 @@ node_modules/
 www/
 *.log
 .DS_Store
+
+# Private signing material and local secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pk8
+*.key
+*.pem
+key.properties
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
