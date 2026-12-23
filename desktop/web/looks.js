@@ -8,6 +8,11 @@ import * as waves from '../../src/waves.js';
 const { roundRect } = waves;
 
 export const PC_PALETTES = [
+  { id: 'plum', name: 'Aesthetic Violet', colors: ['#7650c9', '#b79be8', '#f0d8ff'] },
+  { id: 'rose', name: 'Rose', colors: ['#a94f83', '#e28bb9', '#f7d2e7'] },
+  { id: 'azure', name: 'Azure', colors: ['#356aab', '#72a9e8', '#c8e6ff'] },
+  { id: 'emerald', name: 'Emerald', colors: ['#347c68', '#68b99b', '#c3f0dc'] },
+  { id: 'amber', name: 'Amber', colors: ['#9c6932', '#d7a65b', '#fff0c2'] },
   { id: 'ice', name: 'Лёд', colors: ['#3d7bff', '#7fd3ff', '#e8f7ff'] },
   { id: 'aurora', name: 'Аврора', colors: ['#00e5a0', '#00b3ff', '#8a5cff'] },
   { id: 'fire', name: 'Пламя', colors: ['#ff2e4d', '#ff7a1a', '#ffd23f'] },
@@ -15,6 +20,7 @@ export const PC_PALETTES = [
   { id: 'gold', name: 'Золото', colors: ['#b8742b', '#f5c96a', '#fff3cf'] },
   { id: 'mono', name: 'Серебро', colors: ['#7d8590', '#d4d9e0', '#ffffff'] },
   { id: 'cover', name: 'Из обложки', colors: ['#7c4dff', '#c3a6ff', '#ff6fd8'] },
+  { id: 'custom', name: 'Своя палитра', colors: ['#7650c9', '#b79be8', '#f0d8ff'] },
 ];
 
 const PC_STYLES = [
@@ -38,6 +44,11 @@ export function install() {
 export function setCoverColors(colors) {
   const p = waves.PALETTES.find((x) => x.id === 'cover');
   if (p && colors && colors.length === 3) p.colors = colors;
+}
+
+export function setCustomColors(colors) {
+  const p = waves.PALETTES.find((x) => x.id === 'custom');
+  if (p && Array.isArray(colors) && colors.length === 3) p.colors = colors;
 }
 
 // ---------- helpers ----------

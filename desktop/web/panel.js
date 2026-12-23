@@ -6,6 +6,7 @@
 import * as waves from '../../src/waves.js';
 import { icon } from '../../src/util.js';
 import * as looks from './looks.js';
+import { makePaletteEditor } from './palette-editor.mjs';
 import { $, appName, mediaState } from './common.js';
 
 looks.install();
@@ -77,6 +78,7 @@ function bind(fn) {
 }
 
 function update() {
+  looks.setCustomColors(S.customPalette);
   for (const fn of binds) fn(S);
   paintAccent();
 }
@@ -92,7 +94,9 @@ function set(patch) {
 let coverCols = null;
 
 function paintAccent() {
-  const c = S.palette === 'cover' && coverCols ? coverCols : S.paletteColors || ['#7c4dff', '#c3a6ff', '#ff6fd8'];
+  document.body.dataset.appearance = S.appearance || 'classic';
+  document.body.dataset.bg = S.bg || 'glass-violet';
+  const c = S.palette === 'custom' && S.customPalette ? S.customPalette : S.palette === 'cover' && coverCols ? coverCols : S.paletteColors || ['#7c4dff', '#c3a6ff', '#ff6fd8'];
   document.body.style.setProperty('--acc', c[0]);
   document.body.style.setProperty('--acc3', c[1]);
   document.body.style.setProperty('--acc2', c[2]);
@@ -157,13 +161,15 @@ function row(name, sub, control) {
   return r;
 }
 
-function slider(key, name, min, max, step, show) {
+function slider(key, name, min, max, step, show, invert = false) {
   const w = el('div', 'sl');
   const top = el('div', 'sl-top');
   const val = el('span', 'sl-val');
   top.append(el('span', 'row-name', name), val);
   const r = el('input');
   r.type = 'range';
+  r.setAttribute('aria-label', name);
+  const valOf = (v) => invert ? Number((min + max - Number(v)).toFixed(4)) : Number(v);
   r.min = min;
   r.max = max;
   r.step = step;
@@ -171,27 +177,27 @@ function slider(key, name, min, max, step, show) {
   let pending = null;
   const paint = (v) => {
     r.style.setProperty('--v', `${((v - min) / (max - min)) * 100}%`);
-    val.textContent = show(v);
+    val.textContent = show(valOf(v));
   };
   r.addEventListener('input', () => {
     const v = Number(r.value);
     paint(v);
-    S[key] = v;
+    S[key] = valOf(v);
     // live while dragging, but not on every pixel
     const now = performance.now();
     if (now - last > 70) {
       last = now;
-      window.rez.set({ [key]: v });
+      window.rez.set({ [key]: valOf(v) });
     } else {
       clearTimeout(pending);
-      pending = setTimeout(() => window.rez.set({ [key]: Number(r.value) }), 80);
+      pending = setTimeout(() => window.rez.set({ [key]: valOf(r.value) }), 80);
     }
   });
-  r.addEventListener('change', () => set({ [key]: Number(r.value) }));
+  r.addEventListener('change', () => set({ [key]: valOf(r.value) }));
   w.append(top, r);
   bind((s) => {
     if (document.activeElement === r) return;
-    const v = s[key] ?? min;
+    const v = valOf(s[key] ?? min);
     r.value = v;
     paint(v);
   });
@@ -249,7 +255,7 @@ function styleTiles(wide) {
   let shownPal = '';
   bind((s) => {
     for (const [id, , b] of canvases) b.classList.toggle('on', id === s.style);
-    const pal = s.palette + (s.palette === 'cover' && coverCols ? coverCols.join() : '');
+    const pal = s.palette + (s.palette === 'custom' ? s.customPalette?.join() || '' : s.palette === 'cover' && coverCols ? coverCols.join() : '');
     if (pal !== shownPal) {
       shownPal = pal;
       requestAnimationFrame(() => {
@@ -261,13 +267,19 @@ function styleTiles(wide) {
 }
 
 function swatch(p, small) {
-  const b = el('button', 'sw-c' + (p.id === 'cover' ? ' cover' : ''));
+  const b = el(small ? 'button' : 'span', 'sw-c' + (p.id === 'cover' ? ' cover' : ''));
   const cols = p.id === 'cover' && coverCols ? coverCols : p.colors;
   b.style.setProperty('--a', cols[0]);
   b.style.setProperty('--b', cols[1]);
   b.style.setProperty('--c', cols[2]);
   b.title = p.name;
-  if (small) b.addEventListener('click', () => set({ palette: p.id }));
+  if (small) b.addEventListener('click', () => {
+    set({ palette: p.id });
+    if (p.id === 'custom') switchTab('waves');
+  });
+  if (p.id === 'custom') bind((s) => {
+    for (const [i, key] of ['--a', '--b', '--c'].entries()) b.style.setProperty(key, (s.customPalette || p.colors)[i]);
+  });
   return b;
 }
 
@@ -311,6 +323,8 @@ const BGS = [
   ['amoled', 'Чёрный AMOLED', '#000'],
   ['windows', 'Мои обои Windows', ''],
   ['image', 'Свой рисунок', ''],
+  ['botanical', 'Фиолетовая ночь', "url('violet-night.webp') center / cover no-repeat"],
+  ['himalayan', 'Гималаи в сумерках', "url('himalayan-dusk.webp') center / cover no-repeat"],
 ];
 
 function bgTiles() {
@@ -415,8 +429,8 @@ function newsCard() {
     dismissed = localStorage.getItem('rez.news') || '';
   } catch {}
   if (!S.version || dismissed === S.version) return null;
-  const w = el('div', 'news');
-  w.appendChild(el('h3', '', `Новое в ${S.version}`));
+  const w = el('details', 'news');
+  w.appendChild(el('summary', '', `Что нового в ${S.version}`));
   const ul = el('ul');
   for (const t of [
     'Экран компьютера со звуком на телевизоре с Резонанс OS: «На телевизор» в быстрых настройках или «Транслировать на телевизор» здесь. Код с экрана ТВ нужен только в первый раз. Качество — от «Плавно 720p» до 4K — выбирается в окне трансляции',
@@ -437,6 +451,8 @@ function newsCard() {
     ul.appendChild(el('li', '', t));
   w.appendChild(ul);
   const x = el('button', 'x');
+  x.setAttribute('aria-label', 'Скрыть список изменений');
+  x.title = 'Скрыть список изменений';
   x.appendChild(ic('close', 14));
   x.addEventListener('click', () => {
     try {
@@ -453,8 +469,12 @@ function newsCard() {
 const PAGES = {
   home() {
     return [
-      newsCard(),
       nowCard(),
+      sec('Внешний вид', card(
+        row('Тема', null, seg('appearance', [['classic', 'Классика'], ['aesthetic', 'Aesthetic']])),
+        row('Курсоры Резонанса', 'Выключи, чтобы вернуть свои указатели Windows', sw('winCursors')),
+        row('Стиль курсора', 'Авто меняет набор вместе с темой', seg('cursorStyle', [['auto', 'Авто'], ['original', 'Оригинал'], ['authentic', 'Аутентик']]))
+      )),
       (() => {
         const t = el('div', 'toggles');
         t.append(tile('wallpaper', 'Живые обои', 'monitor'), tile('island', 'Остров', 'island'), tile('bar', 'Строка сверху', 'bar'), textTile());
@@ -462,20 +482,29 @@ const PAGES = {
       })(),
       // Резонанс Connect: the screen of this PC on a TV with Резонанс OS
       btnRow(button(castState.live ? `Остановить показ на «${castState.tv}»` : 'Транслировать на телевизор', 'cast', castState.live ? 'on' : '', () => window.rez.shell('cast'))),
+      newsCard(),
       sec('Стиль волн', styleTiles(false)),
-      sec('Цвета', card(swatches(), slider('waveSize', 'Размер волн', 0.4, 1.8, 0.05, pct), slider('waveBright', 'Яркость волн', 0.2, 1, 0.02, pct))),
+      sec('Цвета', card(swatches(), slider('waveSize', 'Размер волн', 0.4, 1.8, 0.05, pct), slider('waveLuma', 'Яркость волн', 0.2, 1.65, 0.05, pct))),
     ];
   },
 
   waves() {
+    const editor = makePaletteEditor((customPalette) => set({ customPalette }));
+    const coverHint = hint('Цвета берутся из обложки песни, которая сейчас играет.');
+    bind((s) => {
+      coverHint.hidden = s.palette !== 'cover';
+      editor.update(s);
+    });
     return [
       sec('Стиль', styleTiles(true)),
-      sec('Палитра', card(paletteGrid(), S.palette === 'cover' ? hint('Цвета берутся из обложки песни, которая сейчас играет.') : null)),
+      sec('Палитра', card(paletteGrid(), coverHint, editor.element)),
       sec(
         'Как выглядят',
         card(
           slider('waveSize', 'Размер', 0.4, 1.8, 0.05, pct),
-          slider('waveBright', 'Яркость', 0.2, 1, 0.02, pct),
+          slider('waveIntensity', 'Реакция на музыку', 0, 2, 0.05, pct),
+          slider('waveLuma', 'Яркость', 0.2, 1.65, 0.05, pct),
+          slider('waveBright', 'Прозрачность', 0, 1, 0.01, (v) => pct(1 - v), true),
           slider('wavePos', 'Высота на экране', 0.2, 0.8, 0.01, (v) => (v < 0.45 ? 'выше' : v > 0.55 ? 'ниже' : 'по центру')),
           row(
             'Плавность',
@@ -494,7 +523,7 @@ const PAGES = {
   bg() {
     const isPhoto = S.bg === 'windows' || S.bg === 'image';
     return [
-      sec('Фон', bgTiles()),
+      sec('Фон', bgTiles(), hint('«Фиолетовая ночь»: Vincentiu Solomon. «Гималаи в сумерках»: Aaron Benson. Фото под CC0 1.0. В каждой теме можно сохранить свои обои.')),
       isPhoto
         ? sec(
             'Картинка',
@@ -646,7 +675,7 @@ const PAGES = {
       sec(
         'Резонанс вместо Windows',
         card(
-          row('Курсоры Резонанса', 'Все указатели мыши — стрелка, рука, текст, «занято», стрелки размера и другие — в цветах палитры. Прежние возвращаются, если выключить', sw('winCursors')),
+          row('Курсоры Резонанса', 'Выключи, чтобы вернуть свои указатели Windows. Набор выбирается на вкладке «Главное»', sw('winCursors')),
           row('Системный шрифт Onest', 'Меню, подсказки, заголовки окон и подписи под значками — одним аккуратным шрифтом', sw('winFont')),
           row('Панель задач Резонанса', 'Снизу вместо панели Windows: «Пуск», закреплённые и открытые приложения, значки программ из трея, часы. Панель Windows спрятана совсем и возвращается, если выключить этот пункт или выйти из Резонанса', sw('taskbar')),
           row('Пуск и быстрые настройки по клавишам', 'Win открывает «Пуск» Резонанса, Win+A — быстрые настройки', sw('shellKeys')),
@@ -686,7 +715,7 @@ const PAGES = {
       sec(
         'Запуск',
         card(
-          row('Запускать вместе с Windows', null, sw('autostart')),
+          S.preview ? hint('В тестовой сборке автозапуск отключён.') : row('Запускать вместе с Windows', null, sw('autostart')),
           row(
             'Способ встраивания обоев',
             'Если обои не встали под значки — попробуй другой',
@@ -791,6 +820,7 @@ function switchTab(id, animate = true) {
 
 $('close').appendChild(ic('close', 16));
 $('close').addEventListener('click', () => window.rez.panel('close'));
+$('quit').addEventListener('click', () => window.rez.action('quit'));
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') window.rez.panel('close');
 });
@@ -823,12 +853,11 @@ window.rez.onInfo(setInfo);
 
 function applySettings(s) {
   if (!s) return;
-  const prevPalette = S.palette;
   const prevBg = S.bg;
   S = s;
   $('ver').textContent = s.version || '';
   // a page that shows different things for different choices is built again
-  if ((tab === 'bg' && prevBg !== s.bg) || (tab === 'waves' && prevPalette !== s.palette && (prevPalette === 'cover' || s.palette === 'cover'))) render(true);
+  if (tab === 'bg' && prevBg !== s.bg) render(true);
   else update();
 }
 

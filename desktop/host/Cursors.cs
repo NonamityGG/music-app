@@ -15,6 +15,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
@@ -41,19 +42,25 @@ namespace Rezonans
             new[] { "Pin", "aero_pin.cur" }, new[] { "Person", "aero_person.cur" },
         };
 
+        private static readonly object CursorLock = new object();
         private static Color _c1, _c2, _c3;
 
         // ---------- on and off ----------
 
-        internal static void Apply(string c1, string c2, string c3)
+        internal static void Apply(string c1, string c2, string c3, string style = "original")
+        {
+            lock (CursorLock) ApplyCore(c1, c2, c3, style == "authentic");
+        }
+
+        private static void ApplyCore(string c1, string c2, string c3, bool authentic)
         {
             try
             {
                 SetColors(c1, c2, c3);
                 SaveBackup();
-                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rezonans", "cursors", Key());
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rezonans", "cursors", Key(authentic));
                 Directory.CreateDirectory(dir);
-                var files = Write(dir);
+                var files = Write(dir, authentic);
                 using (var reg = Registry.CurrentUser.CreateSubKey(RegCursors))
                 {
                     foreach (var kv in files) reg.SetValue(kv.Key, kv.Value, RegistryValueKind.ExpandString);
@@ -68,12 +75,17 @@ namespace Rezonans
                 }
                 Reload();
                 CleanOld(dir);
-                Program.Log("курсоры Резонанса: " + files.Count + " шт., " + c1 + " " + c2 + " " + c3);
+                Program.Log("курсоры Резонанса: " + files.Count + " шт., " + c1 + " " + c2 + " " + c3 + (authentic ? " (Authentic)" : " (Original)"));
             }
             catch (Exception e) { Program.Log("курсоры: " + e.Message); }
         }
 
         internal static void Restore()
+        {
+            lock (CursorLock) RestoreCore();
+        }
+
+        private static void RestoreCore()
         {
             try
             {
@@ -85,12 +97,15 @@ namespace Rezonans
                         foreach (var s in Stock)
                         {
                             var v = bk.GetValue(s[0]) as string;
-                            reg.SetValue(s[0], v == null || v == None ? "" : v, RegistryValueKind.ExpandString);
+                            if (v == null || v == None) reg.DeleteValue(s[0], false);
+                            else reg.SetValue(s[0], v, SavedStringKind(bk, s[0], RegistryValueKind.ExpandString));
                         }
                         var scheme = bk.GetValue("_scheme") as string;
-                        reg.SetValue("", scheme == null || scheme == None ? "" : scheme);
+                        if (scheme == null || scheme == None) reg.DeleteValue("", false);
+                        else reg.SetValue("", scheme, SavedStringKind(bk, "_scheme", RegistryValueKind.String));
                         var src = bk.GetValue("_source");
                         if (src is int n) reg.SetValue("Scheme Source", n, RegistryValueKind.DWord);
+                        else reg.DeleteValue("Scheme Source", false);
                     }
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(Backup, false);
@@ -108,11 +123,26 @@ namespace Rezonans
             using (var reg = Registry.CurrentUser.OpenSubKey(RegCursors))
             using (var bk = Registry.CurrentUser.CreateSubKey(Backup))
             {
-                foreach (var s in Stock) bk.SetValue(s[0], reg?.GetValue(s[0], null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? None);
-                bk.SetValue("_scheme", reg?.GetValue("") as string ?? None);
+                foreach (var s in Stock) SaveString(reg, bk, s[0], s[0]);
+                SaveString(reg, bk, "", "_scheme");
                 var src = reg?.GetValue("Scheme Source");
                 if (src is int n) bk.SetValue("_source", n, RegistryValueKind.DWord);
             }
+        }
+
+        private static void SaveString(RegistryKey from, RegistryKey to, string name, string saved)
+        {
+            var value = from?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            to.SetValue(saved, value ?? None, RegistryValueKind.String);
+            if (value != null) to.SetValue("_kind." + saved, (int)from.GetValueKind(name), RegistryValueKind.DWord);
+        }
+
+        private static RegistryValueKind SavedStringKind(RegistryKey key, string name, RegistryValueKind fallback)
+        {
+            var kind = key.GetValue("_kind." + name);
+            if (kind is int n && (n == (int)RegistryValueKind.String || n == (int)RegistryValueKind.ExpandString))
+                return (RegistryValueKind)n;
+            return fallback;
         }
 
         private static void Reload()
@@ -131,10 +161,10 @@ namespace Rezonans
             catch { }
         }
 
-        private static string Key()
+        private static string Key(bool authentic)
         {
             Func<Color, string> h = c => c.R.ToString("x2") + c.G.ToString("x2") + c.B.ToString("x2");
-            return "v2-" + h(_c1) + "-" + h(_c2) + "-" + h(_c3);
+            return "v3-" + (authentic ? "authentic-" : "original-") + h(_c1) + "-" + h(_c2) + "-" + h(_c3);
         }
 
         private static void SetColors(string c1, string c2, string c3)
@@ -175,7 +205,7 @@ namespace Rezonans
             return File.Exists(own) ? own : null;
         }
 
-        private static Dictionary<string, string> Write(string dir)
+        private static Dictionary<string, string> Write(string dir, bool authentic)
         {
             var map = new Dictionary<string, string>();
             foreach (var s in Stock)
@@ -185,8 +215,13 @@ namespace Rezonans
                 try
                 {
                     var bytes = File.ReadAllBytes(src);
-                    if (src.EndsWith(".ani", StringComparison.OrdinalIgnoreCase)) RecolorAni(bytes);
-                    else RecolorCur(bytes, 0, bytes.Length);
+                    if (src.EndsWith(".cur", StringComparison.OrdinalIgnoreCase) && (s[0] == "Arrow" || s[0] == "Hand"))
+                        DrawFamily(bytes, s[0] == "Hand", authentic);
+                    else if (!authentic)
+                    {
+                        if (src.EndsWith(".ani", StringComparison.OrdinalIgnoreCase)) RecolorAni(bytes);
+                        else RecolorCur(bytes, 0, bytes.Length);
+                    }
                     var path = Path.Combine(dir, s[0].ToLowerInvariant() + Path.GetExtension(src).ToLowerInvariant());
                     File.WriteAllBytes(path, bytes);
                     map[s[0]] = path;
@@ -194,6 +229,133 @@ namespace Rezonans
                 catch (Exception e) { Program.Log("курсор " + s[0] + ": " + e.Message); }
             }
             return map;
+        }
+
+        // Both families have original arrow and hand artwork. Draw on every
+        // normal 32-bit CUR image; keep its
+        // dimensions, hotspot, AND mask layout, and any unknown formats intact.
+        private static void DrawFamily(byte[] b, bool hand, bool authentic)
+        {
+            if (b.Length < 6 || BitConverter.ToUInt16(b, 2) != 2) return;
+            int count = BitConverter.ToUInt16(b, 4);
+            for (int n = 0; n < count; n++)
+            {
+                int entry = 6 + n * 16;
+                if (entry + 16 > b.Length) return;
+                int off = BitConverter.ToInt32(b, entry + 12), size = BitConverter.ToInt32(b, entry + 8);
+                if (off < 0 || size < 40 || (long)off + size > b.Length) continue;
+                if (BitConverter.ToInt32(b, off) != 40 || BitConverter.ToUInt16(b, off + 14) != 32 || BitConverter.ToInt32(b, off + 16) != 0) continue;
+                int w = BitConverter.ToInt32(b, off + 4), h = BitConverter.ToInt32(b, off + 8) / 2;
+                if (w < 16 || w > 256 || h < 16 || h > 256) continue;
+                int stride = ((w + 31) / 32) * 4, px = off + 40, mask = px + w * h * 4;
+                if (mask + stride * h > off + size) continue;
+                float hx = BitConverter.ToUInt16(b, entry + 4) + .5f, hy = BitConverter.ToUInt16(b, entry + 6) + .5f;
+                if (hx >= w || hy >= h) continue;
+                // Scale the design by the image dimensions, then fit around the
+                // exact hotspot rather than shifting where a click will land.
+                float scale = Math.Min(w, h) / 32f;
+                scale = Math.Min(scale, Math.Min((w - hx - .1f) / (hand ? 14 : 19), (h - hy - .1f) / (hand ? 25 : 26)));
+                if (hand) scale = Math.Min(scale, hx / 8);
+                if (scale < .3f) continue;
+                using (var bitmap = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+                using (var g = Graphics.FromImage(bitmap))
+                using (var path = new GraphicsPath())
+                {
+                    if (!authentic)
+                    {
+                        // Original keeps crisp, chamfered edges and a narrow, cut arrow stem.
+                        path.AddPolygon(hand ? new[] {
+                            new PointF(0, 0), new PointF(2.5f, 1.4f), new PointF(2.5f, 7),
+                            new PointF(4.5f, 5.8f), new PointF(6.7f, 6.7f),
+                            new PointF(6.7f, 8.5f), new PointF(8.7f, 7.5f),
+                            new PointF(10.4f, 8.7f), new PointF(10.4f, 10.1f),
+                            new PointF(12.1f, 9.6f), new PointF(13.4f, 11),
+                            new PointF(13.4f, 15.5f), new PointF(10.8f, 20.6f),
+                            new PointF(10.8f, 24), new PointF(-.5f, 24),
+                            new PointF(-.5f, 21), new PointF(-7.3f, 14),
+                            new PointF(-7.3f, 11.6f), new PointF(-4.9f, 10.9f),
+                            new PointF(-2.2f, 13), new PointF(-2.2f, 1.6f),
+                        } : new[] {
+                            new PointF(0, 0), new PointF(18.5f, 13.1f), new PointF(10.9f, 14.6f),
+                            new PointF(14.1f, 22.8f), new PointF(13.4f, 24.7f), new PointF(10.9f, 25.5f),
+                            new PointF(7.1f, 16.9f), new PointF(2, 22),
+                        });
+                    }
+                    else if (hand)
+                    {
+                        path.StartFigure();
+                        path.AddBezier(0, 0, -2, 0, -3, 1, -3, 3);
+                        path.AddLine(-3, 3, -3, 12);
+                        path.AddBezier(-3, 12, -9, 8, -9, 14, -5, 17);
+                        path.AddBezier(-5, 17, -3, 20, -1, 21, -1, 24);
+                        path.AddLine(-1, 24, 10, 24);
+                        path.AddBezier(10, 24, 10, 21, 13, 17, 13, 13);
+                        path.AddLine(13, 13, 13, 11);
+                        path.AddBezier(13, 11, 13, 8, 10, 7, 9, 9);
+                        path.AddBezier(9, 9, 9, 6, 6, 6, 5, 8);
+                        path.AddBezier(5, 8, 5, 5, 3, 5, 2, 7);
+                        path.AddLine(2, 7, 2, 3);
+                        path.AddBezier(2, 3, 2, 1, 1, 0, 0, 0);
+                        path.CloseFigure();
+                    }
+                    else
+                    {
+                        path.AddPolygon(new[] {
+                            new PointF(0, 0), new PointF(17.5f, 15.8f), new PointF(10.3f, 16.4f),
+                            new PointF(13.9f, 23.9f), new PointF(10.4f, 25.5f), new PointF(6.7f, 18),
+                            new PointF(1.7f, 23),
+                        });
+                    }
+
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    g.TranslateTransform(hx, hy);
+                    g.ScaleTransform(scale, scale);
+                    using (var dark = new Pen(Color.FromArgb(245, 11, 6, 23), 2.8f) { LineJoin = LineJoin.Round })
+                    using (var light = new Pen(authentic ? Color.FromArgb(234, 224, 255) : Mix(_c2, Color.White, .68f), 1.15f) { LineJoin = LineJoin.Round })
+                    using (var seam = new Pen(Color.FromArgb(158, 111, 212), .9f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    using (var body = new LinearGradientBrush(new PointF(0, 0), new PointF(12, 24),
+                        authentic ? Color.FromArgb(93, 56, 144) : Mix(_c1, Color.White, .15f),
+                        authentic ? Color.FromArgb(35, 18, 60) : Mix(_c3, Color.FromArgb(30, 18, 48), .66f)))
+                    {
+                        g.DrawPath(dark, path);
+                        g.FillPath(body, path);
+                        if (!authentic)
+                        {
+                            using (var facet = new SolidBrush(Color.FromArgb(123, _c2)))
+                                g.FillPolygon(facet, hand ? new[] {
+                                    new PointF(0, 3), new PointF(1.4f, 4), new PointF(1.4f, 15),
+                                    new PointF(7, 18.5f), new PointF(.7f, 18.5f), new PointF(0, 15.4f),
+                                } : new[] {
+                                    new PointF(2, 3.2f), new PointF(15, 12.5f), new PointF(8.7f, 13.4f),
+                                    new PointF(4.1f, 16.1f),
+                                });
+                        }
+                        g.DrawPath(light, path);
+                        if (authentic && hand)
+                        {
+                            g.DrawLine(seam, -.1f, 18.5f, 7.8f, 18.5f);
+                        }
+                        else if (authentic)
+                        {
+                            g.DrawLine(seam, 2.9f, 5.3f, 11.6f, 13.3f);
+                        }
+                    }
+
+                    Array.Clear(b, mask, stride * h);
+                    for (int row = 0; row < h; row++)
+                        for (int x = 0; x < w; x++)
+                        {
+                            var c = bitmap.GetPixel(x, h - 1 - row);
+                            int p = px + (row * w + x) * 4;
+                            b[p] = c.B;
+                            b[p + 1] = c.G;
+                            b[p + 2] = c.R;
+                            b[p + 3] = c.A;
+                            if (c.A == 0) b[mask + row * stride + x / 8] |= (byte)(0x80 >> (x % 8));
+                        }
+                }
+            }
         }
 
         // an .ani is RIFF "ACON": every "icon" chunk inside is a whole .cur
@@ -339,11 +501,16 @@ namespace Rezonans
 
         // ---------- a sheet of all of them, to look at (RezonansHost --cursor-sheet) ----------
 
-        internal static void Sheet(string outPng, string c1, string c2, string c3)
+        internal static void Sheet(string outPng, string c1, string c2, string c3, string style = "original")
+        {
+            lock (CursorLock) SheetCore(outPng, c1, c2, c3, style == "authentic");
+        }
+
+        private static void SheetCore(string outPng, string c1, string c2, string c3, bool authentic)
         {
             SetColors(c1, c2, c3);
             var dir = Path.GetDirectoryName(Path.GetFullPath(outPng));
-            var files = Write(dir);
+            var files = Write(dir, authentic);
             int cell = 96, cols = 6, rows = (Stock.Length + cols - 1) / cols;
             using (var sheet = new Bitmap(cols * cell * 2, rows * cell))
             using (var g = Graphics.FromImage(sheet))
@@ -369,6 +536,7 @@ namespace Rezonans
         // the 64 px image of a .cur (or of the 6th frame of an .ani), as a picture
         private static Bitmap Preview(byte[] b, int want)
         {
+            if (b.Length < 6) return null;
             int at = 0, len = b.Length;
             if (b[0] == 'R')
             {
@@ -382,13 +550,24 @@ namespace Rezonans
                     }
                 if (at == 0) return null;
             }
+            if (len < 6 || (long)at + len > b.Length) return null;
             int count = BitConverter.ToUInt16(b, at + 4);
+            int bestOff = -1, bestDist = int.MaxValue;
             for (int i = 0; i < count; i++)
             {
                 int e = at + 6 + 16 * i;
+                if (e + 16 > at + len) break;
                 int off = at + BitConverter.ToInt32(b, e + 12);
+                if (off < at || off > at + len - 40 || BitConverter.ToInt32(b, off) != 40 || BitConverter.ToUInt16(b, off + 14) != 32) continue;
                 int w = BitConverter.ToInt32(b, off + 4), h = BitConverter.ToInt32(b, off + 8) / 2;
-                if (w != want || BitConverter.ToUInt16(b, off + 14) != 32) continue;
+                if (w < 1 || h < 1 || w > 256 || h > 256 || off + 40 + w * h * 4 > at + len) continue;
+                int dist = Math.Abs(w - want);
+                if (dist < bestDist) { bestDist = dist; bestOff = off; }
+            }
+            if (bestOff != -1)
+            {
+                int off = bestOff;
+                int w = BitConverter.ToInt32(b, off + 4), h = BitConverter.ToInt32(b, off + 8) / 2;
                 int px = off + BitConverter.ToInt32(b, off);
                 var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
                 for (int row = 0; row < h; row++)

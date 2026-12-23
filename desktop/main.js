@@ -13,7 +13,7 @@
 
 'use strict';
 
-const { app, BrowserWindow, Tray, screen, ipcMain, session, desktopCapturer, shell, powerMonitor, protocol, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, screen, ipcMain, session, desktopCapturer, shell, powerMonitor, protocol, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -21,6 +21,13 @@ const readline = require('readline');
 const lyrics = require('./lib/lyrics');
 const colors = require('./lib/colors');
 const castLib = require('./lib/cast');
+const { stopHost } = require('./lib/shutdown');
+const AESTHETIC_PREVIEW = /-aesthetic\./.test(app.getVersion());
+if (AESTHETIC_PREVIEW) {
+  const previewData = path.join(app.getPath('appData'), 'RezonansAesthetic');
+  fs.mkdirSync(previewData, { recursive: true });
+  app.setPath('userData', previewData);
+}
 
 // The wallpaper sits under other windows: Chromium must not decide it is hidden
 // and stop drawing it.
@@ -56,19 +63,24 @@ const DEFAULTS = {
   island: true, // the player as the island (otherwise a capsule inside the bar)
   islandPeek: true, // drop down for a moment when the song changes
   islandGlow: true, // the island glows in the colour of the cover
+  appearance: AESTHETIC_PREVIEW ? 'aesthetic' : 'classic',
   style: 'neon',
   palette: 'violet',
+  customPalette: [...colors.PALETTES.plum],
   lastPalette: 'violet', // the last fixed palette (Windows colours when "from the cover")
   bg: 'glass-violet',
+  aestheticBg: 'botanical',
   bgImage: '',
   bgDim: 0.35,
   bgBlur: 0,
   clouds: true,
   vignette: true,
   waveSize: 1,
-  waveBright: 0.92,
+  waveBright: 0.92, // opacity; keep the existing setting for older profiles
+  waveLuma: 1,
+  waveIntensity: 1,
   wavePos: 0.5,
-  fps: 60,
+  fps: AESTHETIC_PREVIEW ? 30 : 60,
   text: 'lyrics', // off | lyrics | track | clock | custom
   textCustom: 'Резонанс',
   textSize: 1,
@@ -81,17 +93,18 @@ const DEFAULTS = {
   barSeconds: false,
   barDate: true,
   barMark: true,
-  winAccent: true,
+  winAccent: !AESTHETIC_PREVIEW,
   winDark: false,
   winPrevalence: false,
-  winFont: true, // Onest for the whole of Windows
-  winCursors: true, // the mouse pointers in Резонанс's look, in the palette's colours
+  winFont: !AESTHETIC_PREVIEW, // Onest for the whole of Windows
+  winCursors: !AESTHETIC_PREVIEW, // enable explicitly in a preview build
+  cursorStyle: 'auto',
   shellKeys: true, // the Win key, the Start button and the tray open Резонанс
   guardGames: true, // sleep the shell (the Win-key hook; windows step aside) while CS2 runs
   taskbar: true, // Резонанс's own taskbar at the bottom (Windows' one auto-hides)
   shellWaves: 'music', // the wave in Start and Quick settings: music (hears the PC) | simple (drifts) | off
   shellOsd: true, // the volume keys show Резонанс's volume pill instead of Windows'
-  shellAltTab: true, // Alt+Tab shows Резонанс's window switcher instead of Windows'
+  shellAltTab: !AESTHETIC_PREVIEW, // keep Windows Alt+Tab on by default in preview builds
   taskbarClear: false, // a see-through taskbar (frosted again under Start or a maximised window)
   taskbarAlign: 'center', // the Start button and the apps: center | left
   taskbarSize: 'normal', // normal | small
@@ -110,9 +123,12 @@ const DEFAULTS = {
 };
 
 const CHOICES = {
+  appearance: ['classic', 'aesthetic'],
+  cursorStyle: ['auto', 'original', 'authentic'],
   style: ['neon', 'ribbons', 'capsules', 'dots', 'rings', 'scope', 'horizon', 'orb'],
-  palette: ['violet', 'neon', 'sunset', 'mint', 'ice', 'aurora', 'fire', 'sakura', 'gold', 'mono', 'cover'],
-  bg: ['glass-violet', 'glass-black', 'glass-palette', 'aurora', 'ember', 'dark', 'amoled', 'windows', 'image'],
+  palette: ['violet', 'plum', 'rose', 'azure', 'emerald', 'amber', 'neon', 'sunset', 'mint', 'ice', 'aurora', 'fire', 'sakura', 'gold', 'mono', 'cover', 'custom'],
+  bg: ['glass-violet', 'glass-black', 'glass-palette', 'aurora', 'ember', 'dark', 'amoled', 'windows', 'image', 'botanical', 'himalayan'],
+  aestheticBg: ['glass-violet', 'glass-black', 'glass-palette', 'aurora', 'ember', 'dark', 'amoled', 'windows', 'image', 'botanical', 'himalayan'],
   text: ['off', 'lyrics', 'track', 'clock', 'custom'],
   textStyle: ['soft', 'outline', 'glass'],
   textFont: ['display', 'body', 'thin'],
@@ -127,7 +143,9 @@ const RANGES = {
   bgDim: [0, 0.85],
   bgBlur: [0, 40],
   waveSize: [0.4, 1.8],
-  waveBright: [0.2, 1],
+  waveBright: [0, 1],
+  waveLuma: [0.2, 1.65],
+  waveIntensity: [0, 2],
   wavePos: [0.2, 0.8],
   textSize: [0.5, 1.8],
   textOpacity: [0.1, 1],
@@ -148,6 +166,9 @@ function sanitize(patch) {
     } else if (RANGES[k]) {
       const n = Number(v);
       if (Number.isFinite(n)) out[k] = Math.max(RANGES[k][0], Math.min(RANGES[k][1], n));
+    } else if (k === 'customPalette') {
+      const palette = colors.customTriplet(v);
+      if (palette) out[k] = palette;
     } else if (Array.isArray(DEFAULTS[k])) {
       // lists of short strings, or of { path, name } (the pins)
       if (!Array.isArray(v)) continue;
@@ -183,11 +204,13 @@ function writeSettings() {
 function view() {
   return {
     ...settings,
+    bg: currentBackground(),
+    preview: AESTHETIC_PREVIEW,
     version: app.getVersion(),
     bgUrl: bgUrl(),
     windowsUrl: windowsUrl(),
     imageUrl: imageUrl(),
-    paletteColors: colors.PALETTES[settings.palette === 'cover' ? settings.lastPalette : settings.palette] || colors.PALETTES.violet,
+    paletteColors: settings.palette === 'custom' ? settings.customPalette : colors.PALETTES[systemPalette()] || colors.PALETTES.violet,
     colorsSaved: !!winBackup,
     selftest: SELFTEST,
   };
@@ -220,6 +243,7 @@ function hostPath() {
 }
 
 function startHost() {
+  if (quitting) return;
   const exe = hostPath();
   if (!fs.existsSync(exe)) {
     log('помощник не найден: ' + exe);
@@ -236,20 +260,25 @@ function startHost() {
     onHost(m);
   });
   host.stderr.on('data', (d) => log('помощник (ошибка): ' + String(d).trim()));
+  host.stdin.on('error', (err) => {
+    if (!quitting) log('канал помощника: ' + err.message);
+  });
   host.on('exit', (code) => {
     log('помощник закрылся, код ' + code);
     host = null;
     hostInfo = null;
+    cursorsSent = '';
     if (!quitting) setTimeout(startHost, 2000);
   });
   hostSend({ cmd: 'hello' });
 }
 
 function hostSend(o) {
-  if (host && host.stdin.writable) host.stdin.write(JSON.stringify(o) + '\n');
+  if (!quitting && host && host.stdin.writable) host.stdin.write(JSON.stringify(o) + '\n');
 }
 
 function onHost(m) {
+  if (quitting && m.type !== 'log') return;
   switch (m.type) {
     case 'hello':
       hostInfo = m;
@@ -436,12 +465,15 @@ function applyCursors(force) {
     cursorsSent = 'off';
     return;
   }
-  const pal = settings.palette === 'cover' ? settings.lastPalette : settings.palette;
-  const [c1, c2, c3] = settings.palette === 'cover' && coverNow ? coverNow : colors.PALETTES[pal] || colors.PALETTES.violet;
-  const sig = [c1, c2, c3].join();
+  const pal = systemPalette();
+  const style = settings.cursorStyle === 'auto' ? (settings.appearance === 'aesthetic' ? 'authentic' : 'original') : settings.cursorStyle;
+  const [c1, c2, c3] = style === 'authentic'
+    ? ['#7670a8', '#e3e3f2', '#b6a9dc']
+    : settings.palette === 'cover' && coverNow ? coverNow : colors.PALETTES[pal] || colors.PALETTES.violet;
+  const sig = [style, c1, c2, c3].join();
   if (!force && sig === cursorsSent) return;
   cursorsSent = sig;
-  hostSend({ cmd: 'cursorsSet', c1, c2, c3 });
+  hostSend({ cmd: 'cursorsSet', c1, c2, c3, style });
 }
 
 // ---------- anti-cheat: the shell sleeps while CS2 runs ----------
@@ -462,6 +494,7 @@ function osdWanted() {
 
 function sendHooks() {
   const alttab = !!settings.shellAltTab && !(acGuard && settings.guardGames);
+  if (!alttab && sw) hideSwitcher();
   hostSend({ cmd: 'shellHooks', on: shellKeysWanted(), osd: osdWanted(), alttab });
 }
 
@@ -487,6 +520,7 @@ function onGuard(on) {
 // ---------- what's playing ----------
 
 let lastMedia = null;
+let lastMediaAt = 0;
 let lyricKey = '';
 let lyricTimer = 0;
 let lyricData = null;
@@ -496,6 +530,7 @@ function trackKey(m) {
 }
 
 function onMedia(m) {
+  lastMediaAt = performance.now();
   lastMedia = m.thumb !== undefined || !lastMedia ? m : { ...m, thumb: lastMedia.thumb };
   if (m.status === 'none') lastMedia = { status: 'none' };
   for (const w of mediaWindows()) w.webContents.send('media', m);
@@ -541,9 +576,13 @@ function sendLyrics() {
 let winWallpaper = '';
 let bgStamp = Date.now();
 
+function currentBackground() {
+  return settings.appearance === 'aesthetic' ? settings.aestheticBg : settings.bg;
+}
+
 function bgUrl() {
-  if (settings.bg === 'windows') return windowsUrl();
-  if (settings.bg === 'image') return imageUrl();
+  if (currentBackground() === 'windows') return windowsUrl();
+  if (currentBackground() === 'image') return imageUrl();
   return '';
 }
 
@@ -698,11 +737,16 @@ function createWall(d) {
   win.setIgnoreMouseEvents(true);
   win.loadFile(path.join(__dirname, 'app', 'wallpaper.html'), { query: { screen: String(d.id), primary: d.id === screen.getPrimaryDisplay().id ? '1' : '0' } });
   guardPage(win, 'обои', () => scheduleRebuild('страница обоев упала'));
-  win.once('ready-to-show', () => {
-    attachWall(d.id);
-    if (lastMedia) win.webContents.send('media', lastMedia);
+  win.webContents.on('did-finish-load', () => {
+    // The wallpaper has installed both listeners; hand it the current
+    // position rather than starting a new clock when the window opens.
+    if (lastMedia) {
+      const age = lastMedia.status === 'playing' ? Math.max(0, performance.now() - lastMediaAt) : 0;
+      win.webContents.send('media', { ...lastMedia, snapshotAge: age });
+    }
     if (lyricData) win.webContents.send('lyrics', lyricData);
   });
+  win.once('ready-to-show', () => attachWall(d.id));
   win.on('closed', () => {
     const w = walls.get(d.id);
     if (w && w.win === win) walls.delete(d.id);
@@ -808,7 +852,6 @@ function assertTop(force) {
 let bar = null;
 let barShown = false;
 const topHide = new Set();
-
 function createBar() {
   const d = screen.getPrimaryDisplay();
   bar = new BrowserWindow({
@@ -2022,7 +2065,7 @@ function applyWinColors(force) {
     if (!want[g] && winBackup.applied[g]) for (const k of GROUPS[g]) if (winBackup.values[k]) back[k] = winBackup.values[k];
   }
   if (Object.keys(back).length) hostSend({ cmd: 'winColorsRestore', values: back });
-  const pal = settings.palette === 'cover' ? settings.lastPalette : settings.palette;
+  const pal = systemPalette();
   const c = colors.forPalette(pal);
   const cmd = { cmd: 'winColorsSet' };
   if (want.accent) Object.assign(cmd, { accent: c.accent, palette: c.palette, highlight: c.highlight, hot: c.hot });
@@ -2046,11 +2089,19 @@ function restoreAllColors() {
 
 // ---------- settings changes ----------
 
+function systemPalette() {
+  return settings.palette === 'cover' || settings.palette === 'custom' ? settings.lastPalette : settings.palette;
+}
+
 function saveSettingsPatch(patch) {
   const clean = sanitize(patch);
+  if ('bg' in clean && (clean.appearance || settings.appearance) === 'aesthetic') {
+    clean.aestheticBg = clean.bg;
+    delete clean.bg;
+  }
   const prev = { ...settings };
   Object.assign(settings, clean);
-  if (clean.palette && clean.palette !== 'cover') settings.lastPalette = clean.palette;
+  if (clean.palette && clean.palette !== 'cover' && clean.palette !== 'custom') settings.lastPalette = clean.palette;
   writeSettings();
   const changed = (k) => k in clean && clean[k] !== prev[k];
 
@@ -2084,15 +2135,15 @@ function saveSettingsPatch(patch) {
   }
   if (changed('attachMode')) rebuild('другой способ встраивания');
   if (changed('palette') || changed('winAccent') || changed('winDark') || changed('winPrevalence')) applyWinColors();
-  if (changed('palette') || changed('winCursors')) applyCursors();
-  if (changed('bg') && settings.bg === 'windows') hostSend({ cmd: 'wallpaperPath' });
+  if (changed('palette') || changed('winCursors') || changed('appearance') || changed('cursorStyle')) applyCursors();
+  if ((changed('bg') || changed('aestheticBg') || changed('appearance')) && currentBackground() === 'windows') hostSend({ cmd: 'wallpaperPath' });
   if (changed('bgImage')) bgStamp = Date.now();
   if (changed('text') && settings.text === 'lyrics' && lyricKey && !lyricData) loadLyrics(lyricKey);
   broadcastSettings();
 }
 
 function setAutostart(on) {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged || AESTHETIC_PREVIEW) return;
   app.setLoginItemSettings({ openAtLogin: !!on, path: process.execPath });
 }
 
@@ -2146,6 +2197,20 @@ function rebuild(why) {
 // ---------- tray ----------
 
 let tray = null;
+
+function showTrayMenu() {
+  tray.popUpContextMenu(Menu.buildFromTemplate([
+    { label: 'Открыть настройки Резонанса', click: () => showPanel('tray', 'home') },
+    {
+      label: 'Использовать Alt+Tab Windows',
+      type: 'checkbox',
+      checked: !settings.shellAltTab,
+      click: (item) => saveSettingsPatch({ shellAltTab: !item.checked }),
+    },
+    { type: 'separator' },
+    { label: 'Выйти из Резонанса', click: () => app.quit() },
+  ]));
+}
 
 // ---------- «На телевизор» (Резонанс Connect, lib/cast.js) ----------
 
@@ -2407,7 +2472,7 @@ if (!app.requestSingleInstanceLock()) {
     tray = new Tray(app.isPackaged ? path.join(process.resourcesPath, 'tray.ico') : path.join(__dirname, 'build', 'tray.ico'));
     tray.setToolTip('Резонанс');
     tray.on('click', () => togglePanel('tray'));
-    tray.on('right-click', () => togglePanel('tray'));
+    tray.on('right-click', showTrayMenu);
 
     startHost();
     // the panel, Start and Quick settings are made when first opened: a window
@@ -2491,12 +2556,13 @@ if (!app.requestSingleInstanceLock()) {
       let answered = false;
       const timer = setTimeout(() => {
         if (answered) return;
+        if (topHide.size !== 0) return (drawMisses = 0);
         drawMisses++;
         log(`строка не рисуется (${drawMisses})`);
         if (drawMisses >= 2) {
           log('отрисовка зависла — перезапускаю Резонанс');
           app.relaunch();
-          app.exit(0);
+          app.quit();
         }
       }, 5000);
       bar.webContents
@@ -2504,11 +2570,12 @@ if (!app.requestSingleInstanceLock()) {
         .then((img) => {
           answered = true;
           clearTimeout(timer);
+          if (topHide.size !== 0) return (drawMisses = 0);
           drawMisses = img && !img.isEmpty() ? 0 : drawMisses + 1;
           if (drawMisses >= 2) {
             log('строка пустая — перезапускаю Резонанс');
             app.relaunch();
-            app.exit(0);
+            app.quit();
           }
         })
         .catch(() => {});
@@ -2519,12 +2586,23 @@ if (!app.requestSingleInstanceLock()) {
     // stays in the tray
   });
 
-  app.on('before-quit', () => {
+  let shutdownFinished = false;
+  app.on('before-quit', (event) => {
+    if (shutdownFinished) return;
+    event.preventDefault();
+    if (quitting) return;
     quitting = true;
-    if (castCtl && castCtl.isLive()) castCtl.stop();
-    hostSend({ cmd: 'appbarRemove' });
-    hostSend({ cmd: 'taskbarHide', on: false });
-    hostSend({ cmd: 'refreshWallpaper' });
-    hostSend({ cmd: 'quit' });
+    try {
+      if (castCtl && castCtl.isLive()) castCtl.stop();
+    } catch (err) {
+      log('не удалось остановить показ: ' + err.message);
+    }
+    // Keep Electron alive until the helper has returned the Windows taskbar and
+    // removed its keyboard hooks. Never hang the Exit button if the helper stalls.
+    stopHost(host).then((stopped) => {
+      if (!stopped) log('помощник не подтвердил завершение вовремя');
+      shutdownFinished = true;
+      app.quit();
+    });
   });
 }
