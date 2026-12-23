@@ -1,19 +1,13 @@
 name: Собрать APK
 
 on:
-  push:
-    # player-*: test builds of the phone app (no release; the APK goes to the ci-player-test branch)
-    branches: [main, 'player-*']
-    # the PC app has its own build (build-desktop.yml)
-    paths-ignore:
-      - 'desktop/**'
-      - 'tv/**'
-      - 'launcher/**'
-      - '.github/workflows/build-launcher.yml'
-      - '.github/workflows/build-desktop.yml'
-      - '.github/workflows/build-tv.yml'
-      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Подтверждаю выпуск APK с новой подписью'
+        type: boolean
+        default: false
+        required: true
 
 permissions:
   contents: write
@@ -24,14 +18,15 @@ concurrency:
 
 jobs:
   build:
-    # a push that changes only the PC app's side of shared code says so in the
-    # last commit's message: no new phone release for it
-    if: ${{ !contains(github.event.head_commit.message || '', '[только ПК]') }}
+    environment: android-player
+    if: github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-latest
     env:
       APP_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # 1.1.0 is build 8; every build after it counts up
       - name: Version
@@ -64,11 +59,24 @@ jobs:
       - name: Copy web part into Android project
         run: npx cap sync android
 
-      - name: Build APK
+      - name: Build signed APK
         working-directory: android
+        env:
+          KEY_B64: ${{ secrets.REZONANS_PLAYER_P12_BASE64 }}
+          REZONANS_PLAYER_PASSWORD: ${{ secrets.REZONANS_PLAYER_PASSWORD }}
         run: |
+          set -euo pipefail
+          umask 077
+          : "${KEY_B64:?Missing REZONANS_PLAYER_P12_BASE64}"
+          : "${REZONANS_PLAYER_PASSWORD:?Missing REZONANS_PLAYER_PASSWORD}"
+          mkdir -p "$HOME/.rezonans"
+          key="$HOME/.rezonans/player-v2.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          unset KEY_B64
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --no-configuration-cache
+          test -s app/build/outputs/apk/release/app-release.apk
 
       - name: Rename APK
         run: cp android/app/build/outputs/apk/release/app-release.apk "Rezonans-${APP_VERSION_NAME}.apk"
@@ -78,22 +86,6 @@ jobs:
           name: Rezonans-${{ env.APP_VERSION_NAME }}
           path: Rezonans-*.apk
 
-      - name: Share the test APK
-        if: github.ref != 'refs/heads/main'
-        run: |
-          dir="$RUNNER_TEMP/player-test"
-          mkdir -p "$dir"
-          cp Rezonans-*.apk "$dir/"
-          echo "run ${{ github.run_number }} ${{ github.sha }} ${{ github.ref_name }}" > "$dir/run.txt"
-          cd "$dir"
-          git init -q
-          git config user.name ci
-          git config user.email ci@users.noreply.github.com
-          git checkout -q -b ci-player-test
-          git add -A
-          git commit -q -m "player test ${{ github.run_number }}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-player-test
-
       - name: Publish release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -102,6 +94,6 @@ jobs:
           name: Резонанс ${{ env.APP_VERSION_NAME }}
           body: |
             Скачай файл Rezonans-${{ env.APP_VERSION_NAME }}.apk ниже и открой его на телефоне.
-            Если уже стоит прошлая версия — новая установится поверх, данные сохранятся.
+            Подпись изменилась. Установка поверх старой версии может быть недоступна. Сохрани данные до удаления приложения.
           files: Rezonans-*.apk
           make_latest: true

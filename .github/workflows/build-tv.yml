@@ -1,15 +1,13 @@
 name: Собрать Резонанс OS (ТВ)
 
 on:
-  push:
-    # tv-dev: test builds without a release
-    branches: [main, tv-dev]
-    paths:
-      - 'tv/**'
-      - 'src/waves.js'
-      - 'desktop/web/looks.js'
-      - '.github/workflows/build-tv.yml'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Подтверждаю выпуск APK с новой подписью'
+        type: boolean
+        default: false
+        required: true
 
 permissions:
   contents: write
@@ -20,11 +18,15 @@ concurrency:
 
 jobs:
   build:
+    environment: android-tv
+    if: github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Version
         id: v
@@ -53,11 +55,24 @@ jobs:
       - name: Build the page
         run: node tv/build.mjs
 
-      - name: Build APK
+      - name: Build signed APK
         working-directory: tv/android
+        env:
+          KEY_B64: ${{ secrets.REZONANS_TV_P12_BASE64 }}
+          REZONANS_TV_PASSWORD: ${{ secrets.REZONANS_TV_PASSWORD }}
         run: |
+          set -euo pipefail
+          umask 077
+          : "${KEY_B64:?Missing REZONANS_TV_P12_BASE64}"
+          : "${REZONANS_TV_PASSWORD:?Missing REZONANS_TV_PASSWORD}"
+          mkdir -p "$HOME/.rezonans"
+          key="$HOME/.rezonans/tv-v2.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          unset KEY_B64
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --no-configuration-cache
+          test -s app/build/outputs/apk/release/app-release.apk
 
       - name: Name APK and installer
         run: |
@@ -75,6 +90,7 @@ jobs:
 
   # the installer's PowerShell must at least parse on Windows
   installer:
+    if: github.ref == 'refs/heads/main' && inputs.publish
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,6 +169,7 @@ jobs:
           body: |
             Резонанс OS — домашний экран для ТВ-приставок на Android (SberBox и другие): часы и погода, «Сейчас играет», избранные приложения с подсветкой, волны, которые слышат звук, заставка.
 
+            Подпись изменилась. Установка поверх старой версии может быть недоступна. Сохрани данные до удаления приложения. Перед удалением верни штатный домашний экран.
             Установка с компьютера (Windows): скачай Rezonans-OS-${{ needs.build.outputs.version }}.apk и Install-Rezonans-OS.cmd в одну папку, запусти Install-Rezonans-OS.cmd и следуй подсказкам. Нужна включённая отладка по сети на приставке.
             Вернуть экран Сбера: Restore-Sber-Home.cmd.
             Ускорить приставку (безопасно, без прошивки): Optimize-TV.cmd — заодно сохранит отчёт о приставке на рабочий стол.
