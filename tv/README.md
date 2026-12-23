@@ -42,5 +42,6 @@
   открывает свой экран.
 - `web/` — сам интерфейс (собирается `node tv/build.mjs` в `android/app/src/main/assets/www`).
   Общие волны — из `src/waves.js` и `desktop/web/looks.js`.
+- Сначала настрой [отдельный ключ ТВ](../SIGNING.md). Выпуск запускается вручную.
 - CI (`.github/workflows/build-tv.yml`) собирает APK, запускает его на эмуляторе
   Android TV, нажимает кнопки пульта и фотографирует экран (ветка `ci-smoke-tv`).

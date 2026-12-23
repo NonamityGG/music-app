@@ -76,9 +76,8 @@ Windows 11 в цветах Резонанса: живые обои, которы
 
 ## Сборка
 
-APK собирается автоматически на GitHub при каждом изменении в ветке `main`
-(`.github/workflows/build-apk.yml`). Локально: `npm ci && npm test && npm run sync`,
-затем `./gradlew assembleRelease` в папке `android`. При `npm ci` скрипт
+Для APK сначала настрой [новую подпись](SIGNING.md). Автопубликация отключена.
+Локально запусти `npm ci && npm test && npm run sync`, затем `./gradlew assembleRelease` в папке `android`. При `npm ci` скрипт
 `tools/patch-plugins.mjs` добавляет кнопку ♥ в уведомление плеера.
 
 Резонанс для ПК собирается на GitHub при изменениях в `desktop/`
