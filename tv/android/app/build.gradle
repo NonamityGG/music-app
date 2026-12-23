@@ -2,6 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
+// Release credentials are never read from the checkout.
+def releaseFile = new File(System.getProperty('user.home'), '.rezonans/tv-v2.p12')
+def releasePassword = providers.environmentVariable('REZONANS_TV_PASSWORD').orNull
+
 android {
     namespace 'app.rezonans.tv'
     compileSdk 36
@@ -17,10 +21,11 @@ android {
 
     signingConfigs {
         release {
-            storeFile file('rezonans-release.keystore')
-            storePassword 'rezonans-app-2026'
-            keyAlias 'rezonans'
-            keyPassword 'rezonans-app-2026'
+            storeFile = releaseFile
+            storeType = 'PKCS12'
+            storePassword = releasePassword
+            keyAlias = 'rezonans-tv-v2'
+            keyPassword = releasePassword
         }
     }
 
@@ -28,9 +33,6 @@ android {
         release {
             signingConfig signingConfigs.release
             minifyEnabled false
-        }
-        debug {
-            signingConfig signingConfigs.release
         }
     }
 
@@ -48,4 +50,16 @@ android {
         // keep the web part as it is (files starting with _ or . included)
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
+}
+
+// Fail before packaging, including bundle builds. Debug uses the Android debug key.
+def requireReleaseKey = tasks.register('requireReleaseKey') {
+    doLast {
+        if (!releaseFile.isFile() || !releasePassword?.trim()) {
+            throw new GradleException('Missing tv signing credentials. See SIGNING.md.')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' || it.name == 'validateSigningRelease' }.configureEach {
+    dependsOn(requireReleaseKey)
 }
