@@ -875,7 +875,7 @@ export function profileView() {
         h(
           'div',
           { class: 'card-box' },
-          h('p', { class: 'muted small' }, 'Все функции «Резонанса» бесплатны. Если тебе нравится плеер, можешь поддержать его разработку.'),
+          h('p', { class: 'muted small' }, '«Резонанс» — бесплатный проект, который я развиваю в свободное время. Если тебе нравится приложение, ты можешь поддержать его дальнейшее развитие. Любая поддержка важна.'),
           h('button', { type: 'button', class: 'btn btn-text', onclick: () => openExternal('https://www.donationalerts.com/r/ggame_890') }, 'Поддержать на DonationAlerts ↗')
         )
       )
