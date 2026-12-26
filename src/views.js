@@ -868,6 +868,19 @@ export function profileView() {
       )
     );
 
+    add(body,
+      section(
+        'Поддержать «Резонанс»',
+        null,
+        h(
+          'div',
+          { class: 'card-box' },
+          h('p', { class: 'muted small' }, 'Все функции «Резонанса» бесплатны. Если тебе нравится плеер, можешь поддержать его разработку.'),
+          h('button', { type: 'button', class: 'btn btn-text', onclick: () => openExternal('https://www.donationalerts.com/r/ggame_890') }, 'Поддержать на DonationAlerts ↗')
+        )
+      )
+    );
+
     add(body, h('div', { class: 'list-meta center' }, `Резонанс ${VERSION}`));
   };
 
